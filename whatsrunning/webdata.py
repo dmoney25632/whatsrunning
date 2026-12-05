@@ -1,0 +1,72 @@
+"""Turn a stats snapshot into the JSON the dashboard consumes.
+
+Shared by the live view (`spoof --ui`) and the stored view (`ui`), so both
+render identically. Pure/serializable — easy to test.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+
+from . import knowledge
+
+
+def build_payload(snap: dict) -> dict:
+    devices = []
+    ips = set(snap.get("devices", {})) | set(snap.get("bytes_up", {})) | set(snap.get("bytes_down", {}))
+    for ip in ips:
+        meta = snap.get("devices", {}).get(ip, {})
+        up = snap.get("bytes_up", {}).get(ip, 0)
+        down = snap.get("bytes_down", {}).get(ip, 0)
+        combined = Counter(snap.get("sni", {}).get(ip, {})) + Counter(snap.get("dns", {}).get(ip, {}))
+
+        cats: Counter = Counter()
+        classified: list[tuple[int, str, knowledge.Label]] = []
+        for name, c in combined.items():
+            lab = knowledge.classify(name)
+            cats[lab.category] += c
+            classified.append((c, name, lab))
+
+        total = sum(cats.values())
+        breakdown = []
+        for cat, c in cats.most_common():
+            m = knowledge.category_meta(cat)
+            breakdown.append({
+                "category": cat,
+                "label": m.get("label", cat),
+                "risk": m.get("risk", "unknown"),
+                "count": c,
+                "pct": round(100 * c / total) if total else 0,
+            })
+
+        classified.sort(key=lambda t: t[0], reverse=True)
+        top = [{
+            "name": name,
+            "count": c,
+            "company": lab.company,
+            "category": lab.category,
+            "risk": lab.risk,
+            "known": lab.known,
+        } for c, name, lab in classified[:10]]
+
+        devices.append({
+            "ip": ip,
+            "name": meta.get("name") or meta.get("vendor") or "unknown device",
+            "vendor": meta.get("vendor", ""),
+            "mac": meta.get("mac", ""),
+            "bytes_up": up,
+            "bytes_down": down,
+            "bytes_total": up + down,
+            "breakdown": breakdown,
+            "top": top,
+        })
+
+    devices.sort(key=lambda d: d["bytes_total"], reverse=True)
+    return {
+        "generated": time.time(),
+        "started": snap.get("started"),
+        "packets": snap.get("packets", 0),
+        "device_count": len(devices),
+        "devices": devices,
+    }

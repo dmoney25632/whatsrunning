@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections import defaultdict
 from pathlib import Path
 
 DEFAULT_DB = Path.home() / ".whatsrunning" / "data.db"
@@ -111,6 +112,36 @@ class Store:
             for (rip, rport, proto), (up, down) in remotes.items():
                 self.add_flow_bytes(ip, rip, rport, proto, up, down)
         self.commit()
+
+    def to_snapshot(self) -> dict:
+        """Read the stored data back into the same shape as LiveStats.snapshot()."""
+        devices = {}
+        for ip, mac, vendor, name in self.db.execute(
+                "SELECT ip, mac, vendor, name FROM devices"):
+            devices[ip] = {"mac": mac or "", "vendor": vendor or "", "name": name or ""}
+        bytes_up: dict = defaultdict(int)
+        bytes_down: dict = defaultdict(int)
+        flows: dict = defaultdict(dict)
+        for ip, rip, rport, proto, up, down in self.db.execute(
+                "SELECT client_ip, remote_ip, remote_port, proto, bytes_up, bytes_down FROM flows"):
+            bytes_up[ip] += up
+            bytes_down[ip] += down
+            flows[ip][(rip, rport, proto)] = [up, down]
+        sni: dict = defaultdict(dict)
+        for ip, name, c in self.db.execute("SELECT client_ip, server_name, count FROM sni"):
+            sni[ip][name] = c
+        dns: dict = defaultdict(dict)
+        for ip, name, c in self.db.execute("SELECT client_ip, qname, count FROM dns"):
+            dns[ip][name] = c
+        return {
+            "started": None, "packets": 0,
+            "devices": devices,
+            "bytes_up": dict(bytes_up), "bytes_down": dict(bytes_down),
+            "sni": {k: dict(v) for k, v in sni.items()},
+            "dns": {k: dict(v) for k, v in dns.items()},
+            "flows": {k: dict(v) for k, v in flows.items()},
+            "last_seen": {},
+        }
 
     def commit(self) -> None:
         self.db.commit()

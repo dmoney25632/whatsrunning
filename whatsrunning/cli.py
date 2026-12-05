@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
 
 from . import net, discover, report, knowledge
 from .store import Store
@@ -94,6 +95,13 @@ def cmd_spoof(args) -> None:
     if problem:
         sys.exit(f"  Can't start safely: {problem}. Nothing was changed.")
 
+    srv = None
+    if args.ui:
+        from . import server
+        srv = server.make_server(stats.snapshot, args.host, args.port)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        print(f"  Live dashboard: http://{args.host}:{args.port}")
+
     store = Store()
     try:
         mon.start()
@@ -102,6 +110,9 @@ def cmd_spoof(args) -> None:
         mon.stop()
     finally:
         print("\n  Stopping — restoring the network...")
+        if srv is not None:
+            srv.shutdown()
+            srv.server_close()
         mon.teardown()
         store.persist_snapshot(stats.snapshot())
         store.close()
@@ -111,6 +122,20 @@ def cmd_spoof(args) -> None:
 
 def cmd_report(_args) -> None:
     print(report.summary(Store()))
+
+
+def cmd_ui(args) -> None:
+    from . import server
+
+    def provider():
+        s = Store()                     # own connection per request thread
+        try:
+            return s.to_snapshot()
+        finally:
+            s.close()
+
+    print("\n  whatsrunning dashboard — showing stored data (~/.whatsrunning/data.db)")
+    server.serve_blocking(provider, args.host, args.port)
 
 
 def cmd_classify(args) -> None:
@@ -133,8 +158,14 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("detect", help="show the network you're on (read-only)")
     sub.add_parser("discover", help="list devices on the network (ARP scan)")
-    sub.add_parser("spoof", help="monitor this network (confirms with you first)")
+    p_spoof = sub.add_parser("spoof", help="monitor this network (confirms with you first)")
+    p_spoof.add_argument("--ui", action="store_true", help="also serve the live web dashboard")
+    p_spoof.add_argument("--host", default="127.0.0.1", help="dashboard bind host (default localhost)")
+    p_spoof.add_argument("--port", type=int, default=7777, help="dashboard port (default 7777)")
     sub.add_parser("report", help="print the stored summary")
+    p_ui = sub.add_parser("ui", help="open the web dashboard for stored data (no root)")
+    p_ui.add_argument("--host", default="127.0.0.1", help="bind host (default localhost)")
+    p_ui.add_argument("--port", type=int, default=7777, help="port (default 7777)")
     p_classify = sub.add_parser("classify", help="look up what a domain is (uses the knowledge base)")
     p_classify.add_argument("domains", nargs="+", help="one or more hostnames")
 
@@ -144,6 +175,7 @@ def main() -> None:
         "discover": cmd_discover,
         "spoof": cmd_spoof,
         "report": cmd_report,
+        "ui": cmd_ui,
         "classify": cmd_classify,
     }[args.cmd](args)
 

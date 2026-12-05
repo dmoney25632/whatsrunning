@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>whatsrunning</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --line: #30363d;
+    --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff; --hot: #ff7b72;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    position: sticky; top: 0; background: var(--bg);
+    border-bottom: 1px solid var(--line); padding: 16px 24px; z-index: 2;
+  }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  .meta { color: var(--dim); font-size: 13px; margin-top: 4px; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  main { padding: 20px 24px 60px; max-width: 980px; margin: 0 auto; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 14px;
+  }
+  .devhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .name { font-size: 16px; font-weight: 600; }
+  .ip { color: var(--dim); font-size: 12px; margin-left: 8px; font-weight: 400; }
+  .traffic { color: var(--dim); font-size: 13px; white-space: nowrap; }
+  .traffic b { color: var(--fg); }
+  .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 12px 0 8px; background: #21262d; }
+  .bar span { height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 12px; color: var(--dim); }
+  .legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .legend .hot { color: var(--hot); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  td { padding: 3px 0; vertical-align: top; }
+  td.count { color: var(--dim); width: 52px; }
+  td.host { font-variant-numeric: tabular-nums; }
+  td.tag { color: var(--dim); text-align: right; white-space: nowrap; }
+  td.tag .hot { color: var(--hot); }
+  .empty { color: var(--dim); text-align: center; padding: 60px 0; }
+  .foot { color: var(--dim); font-size: 12px; margin-top: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>whats<span>running</span></h1>
+  <div class="meta" id="meta">connecting…</div>
+</header>
+<main id="main"><div class="empty">Waiting for data…</div></main>
+
+<script>
+const COLORS = {
+  ads: "#d29922", tracking: "#ff7b72", telemetry: "#db61a2", analytics: "#e3b341",
+  social: "#58a6ff", video: "#3fb950", audio: "#2ea043", cdn: "#6e7681",
+  cloud: "#8b949e", updates: "#39c5cf", services: "#a5d6ff", comms: "#bc8cff",
+  connectivity: "#484f58", other: "#30363d"
+};
+const HIGH = new Set(["high"]);
+
+function human(n) {
+  const u = ["B","KB","MB","GB","TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(1)) + u[i];
+}
+function elapsed(started) {
+  if (!started) return null;
+  let s = Math.floor(Date.now()/1000 - started);
+  const h = Math.floor(s/3600); s -= h*3600;
+  const m = Math.floor(s/60); s -= m*60;
+  return (h? h+":" : "") + String(m).padStart(h?2:1,"0") + ":" + String(s).padStart(2,"0");
+}
+
+function render(data) {
+  const live = !!data.started;
+  const el = elapsed(data.started);
+  document.getElementById("meta").innerHTML =
+    (live ? `<b>live</b> · ${el} elapsed · <b>${(data.packets||0).toLocaleString()}</b> packets · ` : "showing <b>stored</b> data · ")
+    + `<b>${data.device_count}</b> devices`;
+
+  const main = document.getElementById("main");
+  if (!data.devices || !data.devices.length) {
+    main.innerHTML = '<div class="empty">No devices with traffic yet.</div>';
+    return;
+  }
+  main.innerHTML = data.devices.map(dev => {
+    const bar = dev.breakdown.map(b =>
+      `<span style="width:${b.pct}%;background:${COLORS[b.category]||COLORS.other}" title="${b.label} ${b.pct}%"></span>`
+    ).join("");
+    const legend = dev.breakdown.map(b => {
+      const hot = HIGH.has(b.risk) ? " hot" : "";
+      return `<span class="${hot.trim()}"><span class="dot" style="background:${COLORS[b.category]||COLORS.other}"></span>${b.label} ${b.pct}%</span>`;
+    }).join("");
+    const rows = dev.top.map(t => {
+      const tag = t.known ? `${t.company} · ${t.category}` : "unclassified";
+      const hot = HIGH.has(t.risk) ? ' <span class="hot">!</span>' : "";
+      return `<tr><td class="count">${t.count}×</td><td class="host">${t.name}</td><td class="tag">${tag}${hot}</td></tr>`;
+    }).join("");
+    return `<div class="card">
+      <div class="devhead">
+        <div><span class="name">${dev.name}</span><span class="ip">${dev.ip}</span></div>
+        <div class="traffic">↑<b>${human(dev.bytes_up)}</b> ↓<b>${human(dev.bytes_down)}</b></div>
+      </div>
+      <div class="bar">${bar}</div>
+      <div class="legend">${legend}</div>
+      <table>${rows}</table>
+    </div>`;
+  }).join("") + '<div class="foot">Contents stay encrypted — these are names and volumes only. Auto-refreshes every 2s.</div>';
+}
+
+async function tick() {
+  try {
+    const r = await fetch("/api/stats", {cache: "no-store"});
+    render(await r.json());
+  } catch (e) {
+    document.getElementById("meta").textContent = "disconnected — is whatsrunning still running?";
+  }
+}
+tick();
+setInterval(tick, 2000);
+</script>
+</body>
+</html>

@@ -69,6 +69,12 @@ sudo whatsrunning spoof
 # 4. Reprint the summary any time
 whatsrunning report
 
+# Web dashboard for stored data (no root) — then open http://127.0.0.1:7777
+whatsrunning ui
+
+# ...or watch it live in the browser while monitoring
+sudo whatsrunning spoof --ui
+
 # Look up what any domain is (no root, uses the knowledge base)
 whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
 ```
@@ -97,6 +103,15 @@ Roku  192.168.1.33  ↑781KB ↓42.9MB
 
 (Device names come from the router's reverse-DNS; where it gives none, the
 device's maker is shown instead. High-privacy categories are flagged in red.)
+
+## Web dashboard
+
+`whatsrunning ui` serves a local dashboard (devices sorted by traffic, a
+category bar per device, and labeled top destinations) at
+`http://127.0.0.1:7777`. It reads the stored data, needs no root, and is bound
+to localhost — it never leaves your machine. Add `--ui` to `spoof` to get the
+same page updating live while you monitor. Standard-library only; no extra
+dependencies.
 
 ## Domain knowledge base
 
