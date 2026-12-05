@@ -7,17 +7,19 @@ doesn't decrypt them (the start-of-session banner says so).
 
 The capture thread only drops each packet onto a queue; a background writer
 thread does the file I/O, so recording never slows capture. The file is
-created 0600 and, under sudo, handed back to the real user. Recording stops
+created 0600 without following symlinks and, under sudo, handed back to the
+real user by file descriptor. Recording stops
 (but monitoring continues) once `--pcap-max-mb` is reached; a single warning
 is printed.
 """
 
 from __future__ import annotations
 
-import os
 import queue
 import threading
 from pathlib import Path
+
+from . import paths
 
 from scapy.layers.inet import IP
 from scapy.layers.l2 import Ether
@@ -55,8 +57,15 @@ class PcapRecorder:
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
         if self._writer is None:
-            fd = os.open(str(self.path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            self._writer = PcapWriter(os.fdopen(fd, "wb"), sync=False)
+            # Root writes this file wherever the user pointed it, so: never
+            # follow a symlink (O_NOFOLLOW; an existing symlink is refused), only
+            # truncate a plain single-link file after checking it, and hand the
+            # open descriptor back to the user (fchown), not the path.
+            try:
+                fh = paths.open_private(self.path, mode=0o600)
+            except OSError as e:
+                raise SystemExit(f"  Can't record to {self.path}: {e}. Nothing was changed.")
+            self._writer = PcapWriter(fh, sync=False)
         if self._give_back is not None:
             self._give_back(self.path)
         self._thread = threading.Thread(target=self._run, daemon=True)

@@ -9,7 +9,6 @@ not hex. `whatsrunning oui-update` downloads the full IEEE MA-L registry to
 from __future__ import annotations
 
 import csv
-import os
 import re
 from pathlib import Path
 
@@ -120,25 +119,32 @@ def reset_oui(path=None) -> None:
     _oui_path = path
 
 
+_MAX_BYTES = 64 * 1024 * 1024    # the real registry is ~4 MB
+
+
 def update_oui(dest=None, url: str = OUI_URL, opener=None) -> tuple:
     """Download the IEEE MA-L registry to `dest` (default data_dir/oui.csv).
 
-    Written to a temporary file and only moved into place if it parses as a
-    real registry. Returns (path, number of entries).
+    Written to an unpredictable temporary file (size-capped) and only moved
+    into place if it parses as a real registry. Returns (path, number of
+    entries).
     """
     import urllib.request
+
+    from . import paths
     dest = Path(dest) if dest else oui_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".csv.part")
+
+    def _validate(tmp: Path) -> int:
+        with open(tmp, newline="", encoding="utf-8", errors="replace") as fh:
+            n = len(parse_oui_csv(fh))
+        if n < _MIN_ROWS:
+            raise RuntimeError(f"the download doesn't look like the IEEE registry ({n} entries)")
+        return n
+
     req = urllib.request.Request(url, headers={"User-Agent": "whatsrunning-oui-update"})
-    with (opener or urllib.request.urlopen)(req, timeout=120) as resp, open(tmp, "wb") as out:
-        out.write(resp.read())
-    with open(tmp, newline="", encoding="utf-8", errors="replace") as fh:
-        n = len(parse_oui_csv(fh))
-    if n < _MIN_ROWS:
-        tmp.unlink()
-        raise RuntimeError(f"the download doesn't look like the IEEE registry ({n} entries)")
-    os.replace(tmp, dest)
+    with (opener or urllib.request.urlopen)(req, timeout=120) as resp:
+        n = paths.replace_from_stream(dest, resp, _MAX_BYTES, _validate)
     reset_oui(_oui_path)
     return dest, n
 

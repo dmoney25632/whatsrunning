@@ -3,15 +3,25 @@
 `whatsrunning schedule add --at 18:00 --duration 3h [--days mon,tue]` installs
 a recurring job with the OS scheduler that runs:
 
-    whatsrunning spoof --unattended --duration <D>
+    <engine python> -m whatsrunning --data-dir <your data dir> [--owner UID:GID]
+        --job-log spoof --unattended --duration <D>
 
 which only proceeds on a network the owner confirmed interactively (see
-commands/spoof.py), logs to data_dir()/logs/, and restores everything at the
-end.
+commands/spoof.py), logs to <data dir>/logs/, and restores everything at the
+end. The job runs as root/SYSTEM, so:
+
+  * <engine python> is the root-owned engine (engine.py), never the user's
+    own venv — code a non-root process can modify must not run as root;
+  * --data-dir and --owner tell it whose data directory to use and whom to
+    hand files back to (there is no SUDO_UID in a scheduler's environment);
+  * --job-log sends its output to <data dir>/logs/scheduled.log. Anything
+    before Python starts goes to a root-only log (/var/log/whatsrunning-<id>.log
+    for launchd and cron; the journal for systemd).
 
 Backends:
   - macOS   launchd LaunchDaemon (/Library/LaunchDaemons, runs as root)
-  - Linux   systemd system timer when systemctl is present, else root cron
+  - Linux   systemd system timer when systemctl is present, else
+            /etc/cron.d (root crontab if there is no /etc/cron.d)
   - Windows Task Scheduler via schtasks, with highest privileges
 
 The time/day parsing and the config-text generation are pure functions so they
@@ -23,6 +33,7 @@ from __future__ import annotations
 
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 import uuid
@@ -74,6 +85,9 @@ class ScheduledRun:
     duration: str            # as the user typed it, e.g. "3h"
     days: list[str] = field(default_factory=list)   # [] = every day
     id: str = ""
+    engine_python: str = ""  # the root-owned engine's python ("" = this interpreter)
+    data_dir: str = ""       # the scheduling user's data directory
+    owner: str = ""          # "UID:GID" to hand files back to (POSIX)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -90,8 +104,50 @@ class ScheduledRun:
     def spoof_args(self) -> list[str]:
         return ["spoof", "--unattended", "--duration", self.duration]
 
+    def global_args(self) -> list[str]:
+        out: list[str] = []
+        if self.data_dir:
+            out += ["--data-dir", self.data_dir]
+        if self.owner:
+            out += ["--owner", self.owner]
+        if self.data_dir or self.owner:
+            out.append("--job-log")
+        return out
+
     def argv(self) -> list[str]:
-        return engine_argv() + self.spoof_args()
+        base = ([self.engine_python, "-m", "whatsrunning"] if self.engine_python
+                else engine_argv())
+        return base + self.global_args() + self.spoof_args()
+
+
+def system_log(run: ScheduledRun) -> str:
+    """Root-only log for output from before Python starts (launchd / cron)."""
+    return f"/var/log/{LABEL_PREFIX}-{run.id}.log"
+
+
+# -- quoting -------------------------------------------------------------------
+def _no_newlines(arg: str) -> str:
+    if "\n" in arg or "\r" in arg or "\0" in arg:
+        raise ValueError(f"argument contains a line break: {arg!r}")
+    return arg
+
+
+def systemd_quote(arg: str) -> str:
+    """Quote one ExecStart= argument per systemd.service(5) / systemd.syntax(7).
+
+    `%` starts a specifier (-> `%%`) and `$` an environment variable (-> `$$`);
+    anything with whitespace, quotes, backslashes or `;` goes in double quotes
+    with backslash and double quote escaped.
+    """
+    a = _no_newlines(str(arg)).replace("%", "%%").replace("$", "$$")
+    if a and not re.search(r"[\s\"'\\;]", a):
+        return a
+    return '"' + a.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def cron_command(argv: list[str]) -> str:
+    """A cron command line: shell-quoted, and `%` (newline in cron) escaped."""
+    return " ".join(shlex.quote(_no_newlines(a)) for a in argv).replace("%", "\\%")
 
 
 # -- content generators (pure, unit-tested) ----------------------------------
@@ -109,15 +165,17 @@ def launchd_plist(run: ScheduledRun) -> bytes:
         "ProgramArguments": run.argv(),
         "StartCalendarInterval": cal,
         "RunAtLoad": False,
-        "StandardOutPath": "/dev/null",
-        "StandardErrorPath": "/dev/null",
+        # The engine itself logs to <data dir>/logs (--job-log). This root-only
+        # file catches anything from before Python starts (e.g. a missing engine).
+        "StandardOutPath": system_log(run),
+        "StandardErrorPath": system_log(run),
     }
     return plistlib.dumps(plist)
 
 
 def systemd_units(run: ScheduledRun) -> tuple[str, str]:
     """(service_text, timer_text) for a systemd system timer."""
-    exec_line = " ".join(run.argv())
+    exec_line = " ".join(systemd_quote(a) for a in run.argv())
     service = (
         "[Unit]\n"
         f"Description=whatsrunning unattended monitor ({run.id})\n\n"
@@ -138,18 +196,34 @@ def systemd_units(run: ScheduledRun) -> tuple[str, str]:
     return service, timer
 
 
-def cron_line(run: ScheduledRun) -> str:
+def _cron_when(run: ScheduledRun) -> str:
     dow = "*" if not run.days else ",".join(
         str(0 if d == "sun" else WEEKDAYS.index(d) + 1) for d in run.days)
-    cmd = " ".join(run.argv())
-    return f"{run.minute} {run.hour} * * {dow} {cmd}  # {run.label}"
+    return f"{run.minute} {run.hour} * * {dow}"
+
+
+def cron_line(run: ScheduledRun, user: str | None = None) -> str:
+    """A crontab line; with `user`, the /etc/cron.d form (has a user field)."""
+    cmd = cron_command(run.argv()) + f" >>{system_log(run)} 2>&1"
+    who = f" {user}" if user else ""
+    return f"{_cron_when(run)}{who} {cmd}  # {run.label}"
+
+
+SCHTASKS_TR_MAX = 261
 
 
 def schtasks_args(run: ScheduledRun) -> list[str]:
-    """`schtasks /Create ...` arguments (run with highest privileges)."""
-    tr = subprocess.list2cmdline(run.argv())
+    """`schtasks /Create ...` arguments: runs as SYSTEM with highest privileges.
+
+    /TR is one command line (quoted with Windows rules, so paths with spaces
+    work); Task Scheduler limits it to 261 characters.
+    """
+    tr = subprocess.list2cmdline([_no_newlines(a) for a in run.argv()])
+    if len(tr) > SCHTASKS_TR_MAX:
+        raise ValueError(f"the task's command line is {len(tr)} characters; Task Scheduler "
+                         f"allows {SCHTASKS_TR_MAX}. Use a shorter --data-dir path.")
     args = ["schtasks", "/Create", "/TN", run.label, "/TR", tr,
-            "/ST", run.at, "/RL", "HIGHEST", "/F"]
+            "/ST", run.at, "/RU", "SYSTEM", "/RL", "HIGHEST", "/F"]
     if run.days:
         args += ["/SC", "WEEKLY", "/D", ",".join(d.upper() for d in run.days)]
     else:
@@ -178,8 +252,29 @@ def _duration_from_argv(argv: list[str]) -> str:
     return ""
 
 
+def _write_root_file(path: Path, data: bytes, mode: int = 0o644) -> None:
+    """Write a scheduler file atomically (root-owned dirs; no partial files)."""
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                 | getattr(os, "O_NOFOLLOW", 0), mode)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 class LaunchdBackend:
-    """macOS launchd LaunchDaemon (runs as root at the scheduled time)."""
+    """macOS launchd LaunchDaemon (runs as root at the scheduled time).
+
+    /Library/LaunchDaemons is world-readable, so `list` works without sudo.
+    """
 
     name = "launchd"
     dir = Path("/Library/LaunchDaemons")
@@ -189,8 +284,7 @@ class LaunchdBackend:
 
     def add(self, run: ScheduledRun) -> str:
         path = self._path(run.id)
-        path.write_bytes(launchd_plist(run))
-        os.chmod(path, 0o644)
+        _write_root_file(path, launchd_plist(run), 0o644)
         _run(["launchctl", "load", "-w", str(path)])
         return run.id
 
@@ -209,8 +303,10 @@ class LaunchdBackend:
                 names = {0: "sun", 7: "sun", 1: "mon", 2: "tue", 3: "wed",
                          4: "thu", 5: "fri", 6: "sat"}
                 days = ",".join(names.get(c.get("Weekday"), "?") for c in cal)
+            argv = data.get("ProgramArguments", [])
             out.append({"id": p.stem.split(".")[-1], "at": at, "days": days,
-                        "duration": _duration_from_argv(data.get("ProgramArguments", []))})
+                        "duration": _duration_from_argv(argv),
+                        "program": argv[0] if argv else ""})
         return out
 
     def remove(self, run_id: str) -> bool:
@@ -223,7 +319,10 @@ class LaunchdBackend:
 
 
 class SystemdBackend:
-    """Linux systemd system timer (needs root to write /etc/systemd/system)."""
+    """Linux systemd system timer (needs root to write /etc/systemd/system).
+
+    Unit files there are world-readable, so `list` works without sudo.
+    """
 
     name = "systemd"
     dir = Path("/etc/systemd/system")
@@ -238,8 +337,8 @@ class SystemdBackend:
     def add(self, run: ScheduledRun) -> str:
         service, timer = systemd_units(run)
         unit = self._unit(run.id)
-        (self.dir / f"{unit}.service").write_text(service)
-        (self.dir / f"{unit}.timer").write_text(timer)
+        _write_root_file(self.dir / f"{unit}.service", service.encode())
+        _write_root_file(self.dir / f"{unit}.timer", timer.encode())
         _run(["systemctl", "daemon-reload"])
         _run(["systemctl", "enable", "--now", f"{unit}.timer"])
         return run.id
@@ -259,11 +358,15 @@ class SystemdBackend:
                 if dm and "Mon Tue Wed Thu Fri Sat Sun" not in dm.group(1):
                     days = ",".join(d.lower() for d in dm.group(1).split())
             svc = self.dir / f"{LABEL_PREFIX}-{run_id}.service"
-            dur = ""
+            dur, program = "", ""
             if svc.exists():
-                em = re.search(r"--duration\s+(\S+)", svc.read_text())
-                dur = em.group(1) if em else ""
-            out.append({"id": run_id, "at": at, "days": days, "duration": dur})
+                em = re.search(r"^ExecStart=(.*)$", svc.read_text(), re.M)
+                if em:
+                    argv = systemd_split(em.group(1))
+                    dur = _duration_from_argv(argv)
+                    program = argv[0] if argv else ""
+            out.append({"id": run_id, "at": at, "days": days, "duration": dur,
+                        "program": program})
         return out
 
     def remove(self, run_id: str) -> bool:
@@ -281,18 +384,31 @@ class SystemdBackend:
 
 
 class CronBackend:
-    """Root crontab fallback for Linux without systemd."""
+    """Linux without systemd: one root-owned file per job in /etc/cron.d.
+
+    /etc/cron.d is world-readable, so `list` works without sudo. Systems
+    without /etc/cron.d fall back to root's crontab (`crontab -u root`), which
+    only root can read. Jobs an older version put in root's crontab are still
+    listed (when run as root) and removable.
+    """
 
     name = "cron"
+    dir = Path("/etc/cron.d")
+
+    def _crond(self) -> bool:
+        return self.dir.is_dir()
+
+    def _file(self, run_id: str) -> Path:
+        return self.dir / f"{LABEL_PREFIX}-{run_id}"
 
     def _read(self) -> list[str]:
-        code, out, _ = _run(["crontab", "-l"])
+        code, out, _ = _run(["crontab", "-u", "root", "-l"])
         return out.splitlines() if code == 0 else []
 
     def _write(self, lines: list[str]) -> None:
         text = "\n".join(lines) + "\n"
         try:
-            p = subprocess.run(["crontab", "-"], input=text, text=True,
+            p = subprocess.run(["crontab", "-u", "root", "-"], input=text, text=True,
                                capture_output=True, timeout=30)
             if p.returncode != 0:
                 raise RuntimeError(p.stderr.strip() or "crontab write failed")
@@ -300,36 +416,77 @@ class CronBackend:
             raise RuntimeError(str(e))
 
     def add(self, run: ScheduledRun) -> str:
+        if self._crond():
+            _write_root_file(self._file(run.id), (
+                "# whatsrunning scheduled run (managed by `whatsrunning schedule`)\n"
+                + cron_line(run, user="root") + "\n").encode(), 0o644)
+            return run.id
         lines = [ln for ln in self._read() if f"# {run.label}" not in ln]
         lines.append(cron_line(run))
         self._write(lines)
         return run.id
 
+    @staticmethod
+    def _parse(ln: str, has_user: bool) -> dict | None:
+        m = re.search(rf"#\s*({LABEL_PREFIX}-(\w+))\s*$", ln)
+        if not m or ln.lstrip().startswith("#"):
+            return None
+        body = ln[:m.start()]
+        try:
+            fields = shlex.split(body.replace("\\%", "%"))
+        except ValueError:
+            fields = body.split()
+        if len(fields) < 6:
+            return None
+        cmd = fields[6:] if has_user else fields[5:]
+        try:
+            at = f"{int(fields[1]):02d}:{int(fields[0]):02d}"
+        except ValueError:
+            at = ""
+        return {"id": m.group(2), "at": at,
+                "days": "" if fields[4] == "*" else fields[4],
+                "duration": _duration_from_argv(cmd),
+                "program": cmd[0] if cmd else ""}
+
     def list(self) -> list[dict]:
         out = []
+        if self._crond():
+            for p in sorted(self.dir.glob(f"{LABEL_PREFIX}-*")):
+                try:
+                    lines = p.read_text().splitlines()
+                except OSError:
+                    continue
+                for ln in lines:
+                    entry = self._parse(ln, has_user=True)
+                    if entry:
+                        out.append(entry)
+        seen = {e["id"] for e in out}
         for ln in self._read():
-            m = re.search(rf"# ({LABEL_PREFIX}-(\w+))\s*$", ln)
-            if not m:
-                continue
-            fields = ln.split()
-            at = f"{int(fields[1]):02d}:{int(fields[0]):02d}" if len(fields) > 1 else ""
-            out.append({"id": m.group(2), "at": at,
-                        "days": "" if fields[4] == "*" else fields[4],
-                        "duration": _duration_from_argv(fields)})
+            entry = self._parse(ln, has_user=False)
+            if entry and entry["id"] not in seen:
+                out.append(entry)
         return out
 
     def remove(self, run_id: str) -> bool:
+        removed = False
+        f = self._file(run_id)
+        if self._crond() and os.path.lexists(f):
+            f.unlink()
+            removed = True
         label = f"{LABEL_PREFIX}-{run_id}"
         lines = self._read()
         kept = [ln for ln in lines if f"# {label}" not in ln]
-        if len(kept) == len(lines):
-            return False
-        self._write(kept)
-        return True
+        if len(kept) != len(lines):
+            self._write(kept)
+            removed = True
+        return removed
 
 
 class SchtasksBackend:
-    """Windows Task Scheduler via schtasks (highest privileges)."""
+    """Windows Task Scheduler via schtasks (as SYSTEM, highest privileges).
+
+    Listing SYSTEM tasks may need an elevated prompt.
+    """
 
     name = "schtasks"
 
@@ -340,20 +497,93 @@ class SchtasksBackend:
         return run.id
 
     def list(self) -> list[dict]:
-        code, out, _ = _run(["schtasks", "/Query", "/FO", "LIST"])
+        code, out, _ = _run(["schtasks", "/Query", "/FO", "LIST", "/V"])
         if code != 0:
             return []
         out_runs = []
-        for block in out.split("\n\n"):
+        seen = set()
+        for block in re.split(r"\r?\n\s*\r?\n", out):
             m = re.search(rf"TaskName:\s*\\?({LABEL_PREFIX}-(\w+))", block)
-            if m:
-                out_runs.append({"id": m.group(2), "at": "", "days": "", "duration": ""})
+            if not m or m.group(2) in seen:
+                continue
+            seen.add(m.group(2))
+            tr = re.search(r"Task To Run:\s*(.+)", block)
+            argv = windows_split(tr.group(1).strip()) if tr else []
+            st = re.search(r"Start Time:\s*(\d{1,2}:\d{2})", block)
+            out_runs.append({"id": m.group(2), "at": st.group(1) if st else "", "days": "",
+                             "duration": _duration_from_argv(argv),
+                             "program": argv[0] if argv else ""})
         return out_runs
 
     def remove(self, run_id: str) -> bool:
         code, _out, _err = _run(["schtasks", "/Delete", "/TN",
                                  f"{LABEL_PREFIX}-{run_id}", "/F"])
         return code == 0
+
+
+def systemd_split(line: str) -> list[str]:
+    """Inverse of systemd_quote over a whole ExecStart= value."""
+    out, cur, i, quoted, have = [], [], 0, False, False
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and i + 1 < len(line):
+            cur.append(line[i + 1])
+            i += 2
+            have = True
+            continue
+        if c == '"':
+            quoted = not quoted
+            have = True
+        elif c.isspace() and not quoted:
+            if have:
+                out.append("".join(cur))
+            cur, have = [], False
+        else:
+            cur.append(c)
+            have = True
+        i += 1
+    if have:
+        out.append("".join(cur))
+    return [a.replace("%%", "%").replace("$$", "$") for a in out]
+
+
+def windows_split(line: str) -> list[str]:
+    """Split a Windows command line (as list2cmdline builds it) into arguments."""
+    out, cur, i, quoted, have = [], [], 0, False, False
+    while i < len(line):
+        c = line[i]
+        if c == "\\":
+            j = i
+            while j < len(line) and line[j] == "\\":
+                j += 1
+            n = j - i
+            if j < len(line) and line[j] == '"':
+                cur.append("\\" * (n // 2))
+                if n % 2:
+                    cur.append('"')
+                    i = j + 1
+                else:
+                    i = j
+                have = True
+                continue
+            cur.append("\\" * n)
+            i = j
+            have = True
+            continue
+        if c == '"':
+            quoted = not quoted
+            have = True
+        elif c in " \t" and not quoted:
+            if have:
+                out.append("".join(cur))
+            cur, have = [], False
+        else:
+            cur.append(c)
+            have = True
+        i += 1
+    if have:
+        out.append("".join(cur))
+    return out
 
 
 def backend():
