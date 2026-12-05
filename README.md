@@ -210,9 +210,92 @@ service. Each category carries a privacy-impact risk; content-recognition
 tracking (like `samsungacr.com`, where a TV reports what you watch) is flagged.
 
 It's plain JSON — add entries and it immediately improves every report.
-`whatsrunning classify <domain>` queries it directly.
+`whatsrunning classify <domain>` queries it directly. It ships with 700+
+hand-curated entries covering what home devices actually contact: Apple,
+Google, Amazon/Alexa/Ring, Microsoft/Xbox, smart TVs (Samsung, LG, Vizio, Roku,
+Hisense, TCL, and their content-recognition trackers), Meta, TikTok, ad and
+tracking networks, smart-home vendors, game platforms, CDNs, update servers,
+NTP and captive-portal checks.
+
+Your own labels go in `~/.whatsrunning/domains.local.json` (same shape),
+merged over the bundled file — yours win and survive upgrades:
+
+```bash
+whatsrunning unknown --limit 30          # most-contacted domains it can't label yet
+whatsrunning label-domain telemetry.example.com --company Example --category telemetry
+whatsrunning label-domain telemetry.example.com --remove
+```
 
 Root is required for packet capture and ARP, the same as Wireshark/tcpdump.
+
+## What's happening: apps, companies, privacy, digest
+
+All of these read the stored data (no root) and take `--network ID`.
+
+```bash
+whatsrunning apps                         # estimated time per app, per device, per day
+whatsrunning apps --device living-room-tv --days 3
+whatsrunning companies                    # who gets data from your house
+whatsrunning privacy                      # per-device privacy score, with reasons
+whatsrunning digest --days 7              # plain-English weekly summary (--json too)
+```
+
+**Apps** (Netflix, YouTube, Disney+, Hulu, Max, Prime Video, Spotify, TikTok,
+Instagram, Snapchat, WhatsApp, Discord, Roblox, Fortnite, Minecraft, Xbox
+Live, PlayStation Network, Steam, Twitch, Zoom, FaceTime/iCloud, ... — see
+[`data/apps.json`](whatsrunning/data/apps.json)) are matched only on domains
+that belong to that service; shared CDNs (Akamai, CloudFront, Fastly, ...)
+never count as an app. The numbers are **estimated active time**: a minute
+counts toward an app when the device had traffic that minute and had
+contacted the app within the last 5 minutes (or it was the last app touched
+in an unbroken run of traffic); a quiet gap of more than 5 minutes ends the
+session, and a minute's bytes are split between the apps it counts for.
+App time uses the connection feed, so it reaches back `retention_days`
+(default 7).
+
+**Companies** totals contacts (DNS lookups + HTTPS connections) and bytes
+(flows whose remote IP was named by DNS or TLS) per company across every
+device. **Privacy score** (0–100, higher is better) is
+
+    100 − 100 × (1.0·tracking + 0.6·ads + 0.5·telemetry + 0.4·analytics share of contacts)
+        − 10 if any high-risk contact (cross-site tracking, TV content recognition)
+        − 2 per distinct ad/tracking/telemetry/analytics company (max 20)
+
+clamped to 0–100 (80+ good, 50–79 fair, below 50 poor; at least 5 contacts
+needed). Each deduction is printed as a reason, e.g. "59% of contacts are
+tracking (Samsung): −59".
+
+**Digest** summarizes the period: total traffic and trend, busiest devices,
+top apps per device, new devices, new countries, alerts, privacy-score changes
+versus the previous period, and devices active between midnight and 5am.
+
+## Export
+
+```bash
+whatsrunning export --what devices|events|traffic|domains|apps \
+                    --format csv|json [--since 7d|2024-05-01] [--network ID] -o FILE
+```
+
+Without `-o` it writes to stdout. Files written under sudo are owned by you.
+
+## Ask (opt-in, uses the Claude API)
+
+```bash
+export ANTHROPIC_API_KEY=...              # read from the environment only, never saved
+whatsrunning ask "what did the TV do last night?"
+whatsrunning ask --show-context "..."     # print what would be sent; send nothing
+whatsrunning ask --model claude-opus-5-5 "anything unusual this week?"
+```
+
+This is the **only** feature that sends anything off your machine, and only
+when you run it. It sends an **aggregated summary** — device display names
+and makers, category percentages, top domains with counts, estimated app
+minutes, byte totals and bytes per hour, alerts as text — never packets, pcap
+data, MAC or IP addresses, or local (`.local`/reverse-lookup) names. It prints
+exactly what will be sent and asks before sending (skip with `--yes`). It
+talks to the Messages API with the standard library (default model
+`claude-sonnet-5-5`; `--model claude-opus-5-5` for deeper questions) and
+enables server-side refusal fallbacks on models that support them.
 
 ## Multiple homes
 
@@ -248,11 +331,16 @@ registration:
 - **Dashboard API** (`server.py`): `API_ROUTES` maps `/api/<name>` to
   `fn(ctx, query)`. Built in: `/api/stats`, `/api/networks`,
   `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`,
-  `/api/alerts?since=&severity=&kind=&mac=`.
+  `/api/alerts?since=&severity=&kind=&mac=`, and from `insights_api.py`:
+  `/api/apps?mac=&days=`, `/api/companies?days=`, `/api/privacy?days=`,
+  `/api/digest?days=`.
 - **Periodic checks** (`checks.py`): `PERIODIC_CHECKS` factories
   `(stats, store, network_id, config) -> check(now)` run on the main thread
   during `spoof`, for detectors that need stored history (the watchdog's
   behavior alerts live in `watchdog/behavior.py`).
+- **Insights** (`insights.py`, `digest.py`, `export.py`, `ask.py`): app
+  sessionizing, companies, privacy score, digest, export and the opt-in
+  `ask` — all read-only over the store, returning plain dicts.
 - **Alerts** (`alerts.py`): `ALERT_SINKS` receive every new alert
   (severity info / warn / high).
 - **Data model** (`store.py`, SQLite schema v3): `networks`, `devices`

@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .webdata import build_payload
 from .watchdog.api import api_alerts
+from . import insights_api
 
 try:
     from importlib.resources import files as _files
@@ -160,6 +161,7 @@ API_ROUTES: Dict[str, Callable[[ApiContext, dict], object]] = {
     "/api/events": api_events,
     "/api/timeline": api_timeline,
     "/api/alerts": api_alerts,
+    **insights_api.ROUTES,      # /api/apps, /api/companies, /api/privacy, /api/digest
 }
 
 

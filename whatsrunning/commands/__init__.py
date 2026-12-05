@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from . import classify, detect, discover, geoip, networks, report, spoof, ui
 from . import alerts, audit, threat_update
+from . import apps, ask, companies, digest, export, kb
 
 ALL = [
     detect,
@@ -22,4 +23,10 @@ ALL = [
     threat_update,
     audit,
     alerts,
+    apps,
+    companies,
+    digest,
+    kb,
+    export,
+    ask,
 ]

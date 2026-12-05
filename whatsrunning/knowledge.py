@@ -8,6 +8,10 @@ The data lives in data/domains.json so it can grow independently of the code
 (and ship as its own package later). Matching is most-specific-first: a
 hostname is tested from its full form inward, so a rule for 'logs.roku.com'
 beats the broader 'roku.com'.
+
+Your own labels live in ~/.whatsrunning/domains.local.json (same shape; written
+by `whatsrunning label-domain`) and are merged over the bundled file, so they
+win for the same suffix and survive upgrades.
 """
 
 from __future__ import annotations
@@ -65,6 +69,20 @@ class KnowledgeBase:
         return Label(host, "", "other", "unknown", "")
 
 
+def local_path():
+    """The user's override file (~/.whatsrunning/domains.local.json)."""
+    from .paths import data_dir
+    return data_dir() / "domains.local.json"
+
+
+def _read_local() -> dict:
+    try:
+        data = json.loads(local_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 @lru_cache(maxsize=1)
 def _load() -> KnowledgeBase:
     if _files is not None:
@@ -72,7 +90,24 @@ def _load() -> KnowledgeBase:
     else:  # pragma: no cover
         from pathlib import Path
         raw = (Path(__file__).parent / "data" / "domains.json").read_text()
-    return KnowledgeBase(json.loads(raw))
+    data = json.loads(raw)
+    local = _read_local()
+    for section in ("categories", "domains"):
+        extra = local.get(section)
+        if isinstance(extra, dict):
+            data.setdefault(section, {}).update(
+                {k.strip().lower().rstrip(".") if section == "domains" else k: v
+                 for k, v in extra.items() if isinstance(v, dict)})
+    return KnowledgeBase(data)
+
+
+def reload() -> None:
+    """Forget the cached knowledge base (after editing the override file)."""
+    _load.cache_clear()
+
+
+def knowledge_base() -> KnowledgeBase:
+    return _load()
 
 
 def classify(host: str) -> Label:
