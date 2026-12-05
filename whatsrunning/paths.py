@@ -12,10 +12,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from . import platform
+
 
 def _sudo_ids() -> tuple[int, int] | None:
     """(uid, gid) of the user who ran sudo, or None if not running via sudo."""
-    if os.geteuid() != 0:
+    if os.name == "nt" or not platform.is_admin():   # no sudo/chown on Windows
         return None
     try:
         uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])

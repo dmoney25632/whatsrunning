@@ -19,8 +19,6 @@ Run it only on a network you own and administer.
 
 from __future__ import annotations
 
-import platform
-import subprocess
 import threading
 import time
 
@@ -28,34 +26,8 @@ from scapy.arch import get_if_hwaddr
 from scapy.layers.l2 import ARP, Ether, getmacbyip
 from scapy.sendrecv import AsyncSniffer, sendp
 
+from . import platform
 from .discover import Device
-
-_DARWIN = platform.system() == "Darwin"
-
-# IP-forwarding sysctl key differs by OS.
-_FORWARD_KEY = "net.inet.ip.forwarding" if _DARWIN else "net.ipv4.ip_forward"
-
-# When a host forwards a packet back out the interface it came in on, the
-# kernel normally sends the device an ICMP redirect ("skip me, go straight to
-# the router"). Devices that obey it stop passing through this Mac and capture
-# silently fades out, so redirects are switched off for the session.
-_REDIRECT_KEY = "net.inet.ip.redirect" if _DARWIN else "net.ipv4.conf.all.send_redirects"
-
-
-def _sysctl_get(key: str) -> str | None:
-    try:
-        out = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() or None
-    except Exception:
-        return None
-
-
-def _sysctl_set(key: str, value: str) -> bool:
-    try:
-        subprocess.run(["sysctl", "-w", f"{key}={value}"], capture_output=True, timeout=5)
-        return _sysctl_get(key) == value
-    except Exception:
-        return False
 
 
 def own_mac(iface: str) -> str:
@@ -102,15 +74,20 @@ class Monitor:
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
-        self._prev_forwarding = _sysctl_get(_FORWARD_KEY)
-        if not _sysctl_set(_FORWARD_KEY, "1"):
+        self._prev_forwarding = platform.get_forwarding()
+        if not platform.set_forwarding("1"):
             raise RuntimeError(
                 "Could not enable IP forwarding (need root). Without it, devices "
                 "would lose connectivity — refusing to continue."
             )
-        self._prev_redirect = _sysctl_get(_REDIRECT_KEY)
+        # When a host forwards a packet back out the interface it came in on,
+        # the kernel normally sends the device an ICMP redirect ("skip me, go
+        # straight to the router"). Devices that obey it stop passing through
+        # this machine and capture silently fades out, so redirects are off
+        # for the session.
+        self._prev_redirect = platform.get_redirects()
         if self._prev_redirect is not None and self._prev_redirect != "0":
-            _sysctl_set(_REDIRECT_KEY, "0")   # best effort; capture still works without
+            platform.set_redirects("0")   # best effort; capture still works without
         self._sniffer = AsyncSniffer(iface=self.iface, prn=self.processor, store=False)
         self._sniffer.start()
         self._redirect_thread = threading.Thread(target=self._redirect_loop, daemon=True)
@@ -135,10 +112,10 @@ class Monitor:
         if self.gateway_mac:
             self._restore_all()
         if self._prev_forwarding is not None:
-            _sysctl_set(_FORWARD_KEY, self._prev_forwarding)
+            platform.set_forwarding(self._prev_forwarding)
             self._prev_forwarding = None
         if self._prev_redirect is not None:
-            _sysctl_set(_REDIRECT_KEY, self._prev_redirect)
+            platform.set_redirects(self._prev_redirect)
             self._prev_redirect = None
 
     # -- internals ---------------------------------------------------------

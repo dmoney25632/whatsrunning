@@ -72,13 +72,18 @@ def test_where_wording():
 
 
 def test_redirects_disabled_then_restored(monkeypatch):
-    state = {monitor._FORWARD_KEY: "0", monitor._REDIRECT_KEY: "1"}
-    monkeypatch.setattr(monitor, "_sysctl_get", lambda k: state.get(k))
+    from whatsrunning import platform
+    state = {"fwd": "0", "redir": "1"}
+    monkeypatch.setattr(platform, "get_forwarding", lambda: state["fwd"])
+    monkeypatch.setattr(platform, "get_redirects", lambda: state["redir"])
 
-    def fake_set(k, v):
-        state[k] = v
-        return True
-    monkeypatch.setattr(monitor, "_sysctl_set", fake_set)
+    def setter(k):
+        def fake_set(v):
+            state[k] = v
+            return True
+        return fake_set
+    monkeypatch.setattr(platform, "set_forwarding", setter("fwd"))
+    monkeypatch.setattr(platform, "set_redirects", setter("redir"))
 
     class FakeSniffer:
         def __init__(self, **_kw): pass
@@ -92,11 +97,11 @@ def test_redirects_disabled_then_restored(monkeypatch):
     m = monitor.Monitor("en0", "192.168.1.1", [Device(DEV_IP, DEV_MAC, "")], None,
                         our_mac=OUR_MAC, gateway_mac=GW_MAC, interval=0.01)
     m.start()
-    assert state[monitor._FORWARD_KEY] == "1"
-    assert state[monitor._REDIRECT_KEY] == "0"
+    assert state["fwd"] == "1"
+    assert state["redir"] == "0"
     m.teardown()
-    assert state[monitor._FORWARD_KEY] == "0"
-    assert state[monitor._REDIRECT_KEY] == "1"
+    assert state["fwd"] == "0"
+    assert state["redir"] == "1"
 
 
 def test_data_dir_uses_invoking_user_under_sudo(monkeypatch, tmp_path):
