@@ -18,7 +18,11 @@ from __future__ import annotations
 
 from .base import Analyzer, AnalyzerFactory, CaptureContext  # noqa: F401
 from .dns import DnsQueryAnalyzer, DnsResponseAnalyzer
+from .dns_bypass import DnsBypassAnalyzer
 from .flows import FlowAnalyzer
+from .insecure import InsecureProtocolAnalyzer
+from .scan import ScanAnalyzer
+from .threat import ThreatIntelAnalyzer
 from .tls import TlsSniAnalyzer
 
 DEFAULT_ANALYZERS: list = [
@@ -26,6 +30,10 @@ DEFAULT_ANALYZERS: list = [
     DnsResponseAnalyzer,
     TlsSniAnalyzer,
     FlowAnalyzer,
+    ThreatIntelAnalyzer,
+    DnsBypassAnalyzer,
+    InsecureProtocolAnalyzer,
+    ScanAnalyzer,
 ]
 
 

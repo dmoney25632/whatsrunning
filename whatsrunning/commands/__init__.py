@@ -8,6 +8,7 @@ To add a command: write `commands/<name>.py`, then add it to ALL below.
 from __future__ import annotations
 
 from . import classify, detect, discover, geoip, networks, report, spoof, ui
+from . import alerts, audit, threat_update
 
 ALL = [
     detect,
@@ -18,4 +19,7 @@ ALL = [
     networks,
     geoip,
     classify,
+    threat_update,
+    audit,
+    alerts,
 ]

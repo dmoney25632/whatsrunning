@@ -38,6 +38,7 @@ class PeriodicSaver:
         self.last_flush = clock()
         self.last_prune = 0.0
         self.last_error: Exception | None = None
+        self.checks = None          # checks.CheckRunner: periodic main-thread detectors
 
     def flush(self) -> None:
         delta = self.stats.drain()
@@ -56,6 +57,8 @@ class PeriodicSaver:
             self.flush()
         if now - self.last_prune >= _PRUNE_EVERY:
             self.prune()
+        if self.checks is not None:
+            self.checks(now)
 
 
 def run(args) -> None:
@@ -129,6 +132,8 @@ def run(args) -> None:
                           interval=float(cfg.get("flush_interval", 30)),
                           retention_days=float(cfg.get("retention_days", 7)),
                           bucket_retention_days=float(cfg.get("bucket_retention_days", 90)))
+    from .. import checks as checks_mod
+    saver.checks = checks_mod.build(stats, store, network_id, cfg)
 
     srv = None
     if args.ui:
