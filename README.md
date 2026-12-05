@@ -33,7 +33,14 @@ the router.
 
 ## Install
 
-Cleanest, puts `whatsrunning` on your PATH (so `sudo whatsrunning` works):
+Once published to PyPI, install it by name with [pipx](https://pipx.pypa.io)
+(puts `whatsrunning` on your PATH so `sudo whatsrunning` works):
+
+```bash
+pipx install whatsrunning
+```
+
+From a local checkout (works today, before the first PyPI release):
 
 ```bash
 pipx install .
@@ -124,6 +131,30 @@ locally in `~/.whatsrunning/data.db`.
 - **macOS** is the primary target. **Linux** works best-effort (network
   detection falls back to scapy's routing table; forwarding uses
   `net.ipv4.ip_forward`). **Windows** is not supported yet (needs Npcap).
+
+## Publishing a release
+
+The package is configured for PyPI (`pyproject.toml` has the metadata, the
+dataset is bundled, and `twine check` passes). Two ways to publish:
+
+**Automated (recommended).** Push a version tag and GitHub Actions builds and
+publishes via PyPI Trusted Publishing — no stored token:
+
+```bash
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+One-time PyPI setup: create the `whatsrunning` project (or let the first upload
+create it), then add a trusted publisher pointing at this repo's
+`release.yml` workflow and the `pypi` environment (see `.github/workflows/release.yml`).
+
+**Manual:**
+
+```bash
+python -m build
+twine upload dist/*
+```
 
 ## Why Python, not npm
 

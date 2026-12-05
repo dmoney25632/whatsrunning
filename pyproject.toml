@@ -2,8 +2,33 @@
 name = "whatsrunning"
 version = "0.3.0"
 description = "See what every device on your own home network is talking to."
+readme = "README.md"
 requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Dayton Runyan"}]
+keywords = ["network", "monitoring", "privacy", "dns", "security", "home-network", "packets", "arp"]
 dependencies = ["scapy>=2.5"]
+
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Networking :: Monitoring",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://github.com/dmoney25632/whatsrunning"
+Repository = "https://github.com/dmoney25632/whatsrunning"
+Issues = "https://github.com/dmoney25632/whatsrunning/issues"
 
 [project.scripts]
 whatsrunning = "whatsrunning.cli:main"
