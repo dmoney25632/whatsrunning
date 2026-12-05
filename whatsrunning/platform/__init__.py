@@ -8,11 +8,19 @@
     get_redirects() -> str | None       ICMP-redirect sending ("0"/"1")
     set_redirects(value: str) -> bool
     notify(title: str, body: str) -> None   desktop notification, best effort
+    capture_ready() -> bool             the packet-capture backend is usable
+    capture_hint() -> str               how to make capture work (install Npcap...)
+    enable_ansi() -> None               turn on ANSI/VT colours (Windows consoles)
+    install_console_close_handler(cb)   run cb() when the console window closes
 
 The implementation is chosen from sys.platform: darwin.py, linux.py (also
 used for other POSIX systems), windows.py. Call these through the package
 (`from whatsrunning import platform; platform.is_admin()`) so tests can
 monkeypatch them. Don't call os.geteuid() anywhere else — Windows lacks it.
+
+Optional functions (capture_ready, capture_hint, enable_ansi,
+install_console_close_handler) have POSIX-safe defaults here, so an
+implementation only overrides them where it needs to (Windows).
 """
 
 from __future__ import annotations
@@ -61,3 +69,34 @@ def set_redirects(value: str) -> bool:
 
 def notify(title: str, body: str) -> None:
     impl.notify(title, body)
+
+
+def capture_ready() -> bool:
+    """Is the packet-capture backend installed and usable? POSIX: yes (libpcap)."""
+    fn = getattr(impl, "capture_ready", None)
+    return fn() if fn else True
+
+
+def capture_hint() -> str:
+    """How to make capture work when capture_ready() is False."""
+    fn = getattr(impl, "capture_hint", None)
+    return fn() if fn else ""
+
+
+def enable_ansi() -> None:
+    """Enable ANSI/VT escape sequences in the terminal (a no-op on POSIX)."""
+    fn = getattr(impl, "enable_ansi", None)
+    if fn:
+        fn()
+
+
+def install_console_close_handler(callback) -> None:
+    """Run callback() when the console window is closed / the user logs off.
+
+    On POSIX the terminal sends SIGHUP, which spoof.py already traps, so the
+    default is a no-op. Windows has no SIGHUP, so windows.py registers a
+    console control handler instead.
+    """
+    fn = getattr(impl, "install_console_close_handler", None)
+    if fn:
+        fn(callback)

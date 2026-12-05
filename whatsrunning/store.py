@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS networks (
     label TEXT,
     gateway_ip TEXT,
     first_seen REAL,
-    last_seen REAL
+    last_seen REAL,
+    confirmed INTEGER
 );
 CREATE TABLE IF NOT EXISTS devices (
     network_id TEXT,
@@ -182,6 +183,7 @@ class Store:
             pass
         self._known_networks: set = set()
         self._migrate()
+        self._ensure_extra_columns()
         self.db.commit()
 
     # -- schema --------------------------------------------------------------
@@ -189,6 +191,16 @@ class Store:
         for stmt in SCHEMA.split(";"):
             if stmt.strip():
                 self.db.execute(stmt)
+
+    def _ensure_extra_columns(self) -> None:
+        """Additive columns that don't warrant a schema-version bump.
+
+        `networks.confirmed` records that the owner confirmed this router's MAC
+        interactively (by typing its IP), which later gates unattended runs.
+        Added in place so existing v3 databases pick it up without a migration.
+        """
+        if "confirmed" not in self._cols("networks"):
+            self.db.execute("ALTER TABLE networks ADD COLUMN confirmed INTEGER")
 
     def _cols(self, table: str) -> list[str]:
         return [r[1] for r in self.db.execute(f"PRAGMA table_info({table})")]
@@ -330,6 +342,20 @@ class Store:
         self._ensure_network(network_id)
         self.db.execute("UPDATE networks SET label=? WHERE id=?", (label, network_id))
         self.db.commit()
+
+    def confirm_network(self, network_id: str) -> None:
+        """Record that the owner confirmed this router interactively.
+
+        Only a confirmed network may be monitored unattended (scheduled runs).
+        """
+        self._ensure_network(network_id)
+        self.db.execute("UPDATE networks SET confirmed=1 WHERE id=?", (network_id,))
+        self.db.commit()
+
+    def network_confirmed(self, network_id: str) -> bool:
+        row = self.db.execute("SELECT confirmed FROM networks WHERE id=?",
+                              (network_id,)).fetchone()
+        return bool(row and row[0])
 
     def networks(self) -> list[dict]:
         """All networks, most recently seen first."""

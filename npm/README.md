@@ -19,16 +19,22 @@ npm install -g whatsrunning
 
 whatsrunning's engine is Python — packet capture needs raw sockets and
 `libpcap`, which Node can't do cleanly. **This npm package is a launcher.** On
-the first run it finds Python 3, creates a private virtual environment under
-`~/.cache/whatsrunning`, installs the bundled engine into it (needs internet
-once), and from then on just runs it. You need:
+the first run it finds Python 3, creates a private virtual environment
+(`~/.cache/whatsrunning` on macOS/Linux, `%LOCALAPPDATA%\whatsrunning\venv` on
+Windows), installs the bundled engine into it (needs internet once), and from
+then on just runs it. You need:
 
-- **Python 3.9+** on your PATH (`brew install python`, or
-  `sudo apt install python3 python3-venv`)
-- **macOS or Linux** (Windows isn't supported yet — it needs Npcap)
+- **Python 3.9+** on your PATH (`brew install python`;
+  `sudo apt install python3 python3-venv`; or python.org on Windows with
+  "Add to PATH")
+- **macOS, Linux or Windows 11**. On **Windows**, packet capture also needs
+  [Npcap](https://npcap.com) — install it with the default options (you do
+  **not** need "WinPcap API-compatible mode" or "Support raw 802.11 traffic").
 
-Root is required for capture (`sudo`), the same as Wireshark/tcpdump. The first
-`sudo` run does its own one-time setup under root's home.
+Capture needs elevation, the same as Wireshark/tcpdump: `sudo` on macOS/Linux,
+or an **Administrator** terminal on Windows. On macOS/Linux the first `sudo`
+run does its own one-time setup; on Windows the setup lives under your user's
+`%LOCALAPPDATA%`.
 
 ## What it does
 

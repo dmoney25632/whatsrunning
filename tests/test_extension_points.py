@@ -319,14 +319,20 @@ def test_config_defaults_and_roundtrip(tmp_path):
     assert config.load(p) == config.load(tmp_path / "missing.json")
 
 
-def test_platform_interface_and_windows_stub():
+def test_platform_interface_and_windows_impl():
     from whatsrunning.platform import windows
     for fn in ("is_admin", "admin_hint", "detect_network", "get_forwarding", "set_forwarding",
                "get_redirects", "set_redirects", "notify"):
         assert callable(getattr(platform, fn)) and callable(getattr(windows, fn))
+    # Optional (portability) functions with POSIX-safe defaults.
+    for fn in ("capture_ready", "capture_hint", "enable_ansi", "install_console_close_handler"):
+        assert callable(getattr(platform, fn))
     assert windows.is_admin() is False            # no ctypes.windll here
-    with pytest.raises(NotImplementedError):
-        windows.get_forwarding()
-    with pytest.raises(NotImplementedError):
-        windows.notify("t", "b")
+    assert "Administrator" in windows.admin_hint()
+    assert "npcap.com" in windows.capture_hint().lower()
+    # No forwarding interface known yet -> None, not an exception (and no crash
+    # calling the PowerShell/netsh paths on this non-Windows box).
+    windows._state["ifindex"] = None
+    assert windows.get_forwarding() is None
+    assert windows.notify("t", "b") is None       # best-effort, silent no-op here
     assert isinstance(platform.is_admin(), bool)
