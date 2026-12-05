@@ -1,0 +1,129 @@
+"""Command-line entry point.
+
+Subcommands:
+  whatsrunning detect    show the network this Mac is on (read-only)
+  whatsrunning discover  list the devices on the network (ARP scan)
+  whatsrunning spoof     monitor the network you're on (asks you to confirm first)
+  whatsrunning report    print the summary from stored data
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from . import net, discover, report
+from .store import Store
+
+
+def _require_root() -> None:
+    if os.geteuid() != 0:
+        sys.exit("This needs root to send/capture packets. Re-run with: sudo whatsrunning ...")
+
+
+def _print_network(info: net.NetworkInfo) -> None:
+    where = f'Wi-Fi "{info.ssid}"' if info.ssid else "a wired network"
+    print(f"  You are on {where}")
+    print(f"  Interface : {info.interface}")
+    print(f"  This Mac  : {info.local_ip}")
+    print(f"  Router    : {info.gateway_ip}")
+    print(f"  Subnet    : {info.cidr}  (~{info.host_count} addresses)")
+
+
+def cmd_detect(_args) -> None:
+    info = net.detect()
+    if not info:
+        sys.exit("Could not detect a network — are you online?")
+    _print_network(info)
+
+
+def cmd_discover(_args) -> None:
+    _require_root()
+    info = net.detect()
+    if not info:
+        sys.exit("Could not detect a network — are you online?")
+    _print_network(info)
+    print("\n  Scanning for devices...")
+    devices = discover.scan(info.cidr, info.interface)
+    print(f"\n  Found {len(devices)} device(s):\n")
+    for d in devices:
+        tag = " (router)" if d.ip == info.gateway_ip else ""
+        print(f"    {d.ip:<16} {d.mac:<18} {d.label}{tag}")
+
+
+def cmd_spoof(args) -> None:
+    _require_root()
+    # Lazy imports: only pull in the capture engine when actually monitoring.
+    from .monitor import Monitor
+    from .parse import PacketProcessor
+
+    info = net.detect()
+    if not info:
+        sys.exit("Could not detect a network — are you online?")
+
+    print("\n  whatsrunning is about to monitor THIS network:\n")
+    _print_network(info)
+    print("\n  It will watch traffic on a network you own and administer, and")
+    print("  will restore every device's settings when you stop (Ctrl-C).")
+    if input("\n  Monitor this network? Type the router IP to confirm: ").strip() != info.gateway_ip:
+        sys.exit("  Not confirmed — nothing was changed.")
+
+    print("\n  Discovering devices...")
+    devices = discover.scan(info.cidr, info.interface)
+    our_mac = discover.scan(f"{info.local_ip}/32", info.interface)
+    our_mac_str = our_mac[0].mac if our_mac else ""
+    targets = [d for d in devices if d.ip not in (info.gateway_ip, info.local_ip)]
+    print(f"  Will monitor {len(targets)} device(s) (router and this Mac excluded):")
+    for d in targets:
+        print(f"    {d.ip:<16} {d.label}")
+    if not targets:
+        sys.exit("  No other devices found to monitor.")
+    if input("\n  Start? [y/N]: ").strip().lower() != "y":
+        sys.exit("  Cancelled — nothing was changed.")
+
+    store = Store()
+    for d in devices:
+        store.upsert_device(d.mac, d.ip, d.vendor)
+    store.commit()
+
+    processor = PacketProcessor(store, local_ips={info.local_ip})
+    mon = Monitor(info.interface, info.gateway_ip, targets, processor, our_mac_str)
+
+    print("\n  Starting. Enabling forwarding so nothing drops... (Ctrl-C to stop)\n")
+    try:
+        mon.start()
+        mon.sniff_forever()
+    except KeyboardInterrupt:
+        print("\n  Stopping — restoring the network...")
+    finally:
+        mon.teardown()
+        store.close()
+        print("  Done. Network restored.\n")
+        print(report.summary(Store()))
+
+
+def cmd_report(_args) -> None:
+    print(report.summary(Store()))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="whatsrunning",
+                                     description="See what devices on your own network are talking to.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("detect", help="show the network you're on (read-only)")
+    sub.add_parser("discover", help="list devices on the network (ARP scan)")
+    sub.add_parser("spoof", help="monitor this network (confirms with you first)")
+    sub.add_parser("report", help="print the stored summary")
+
+    args = parser.parse_args()
+    {
+        "detect": cmd_detect,
+        "discover": cmd_discover,
+        "spoof": cmd_spoof,
+        "report": cmd_report,
+    }[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

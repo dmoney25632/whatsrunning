@@ -1,0 +1,13 @@
+[project]
+name = "whatsrunning"
+version = "0.1.0"
+description = "See what every device on your own home network is talking to."
+requires-python = ">=3.9"
+dependencies = ["scapy>=2.5"]
+
+[project.scripts]
+whatsrunning = "whatsrunning.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
