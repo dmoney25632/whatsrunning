@@ -15,9 +15,13 @@ from pathlib import Path
 from . import platform
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _sudo_ids() -> tuple[int, int] | None:
     """(uid, gid) of the user who ran sudo, or None if not running via sudo."""
-    if os.name == "nt" or not platform.is_admin():   # no sudo/chown on Windows
+    if _is_windows() or not platform.is_admin():   # no sudo/chown on Windows
         return None
     try:
         uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
@@ -38,6 +42,16 @@ def user_home() -> Path:
 
 
 def data_dir() -> Path:
+    """Where whatsrunning keeps its files.
+
+    Windows: %LOCALAPPDATA%\\whatsrunning (per-user app data, no dotfile in the
+    home root). macOS/Linux: ~/.whatsrunning, as before.
+    """
+    if _is_windows():
+        base = os.environ.get("LOCALAPPDATA")
+        if base:
+            return Path(base) / "whatsrunning"
+        return user_home() / "AppData" / "Local" / "whatsrunning"
     return user_home() / ".whatsrunning"
 
 

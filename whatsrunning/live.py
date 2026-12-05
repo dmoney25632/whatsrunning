@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import knowledge, geo
+from . import knowledge, geo, platform
 from .report import _human
 
 _CLEAR = "\033[H\033[2J"   # cursor home + clear screen
@@ -111,6 +111,7 @@ def run_live(stats, stop_event, interval: float = 1.0, on_tick=None) -> None:
     on_tick(), if given, runs on this (main) thread after every frame — the
     caller uses it for periodic saving and alert dispatch.
     """
+    platform.enable_ansi()   # Windows consoles need VT processing turned on
     try:
         while not stop_event.is_set():
             frame = render(stats.snapshot())

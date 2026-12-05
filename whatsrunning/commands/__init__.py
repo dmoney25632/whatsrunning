@@ -7,7 +7,7 @@ To add a command: write `commands/<name>.py`, then add it to ALL below.
 
 from __future__ import annotations
 
-from . import classify, detect, discover, geoip, networks, report, spoof, ui
+from . import classify, detect, discover, geoip, networks, report, schedule, spoof, ui
 
 ALL = [
     detect,
@@ -18,4 +18,5 @@ ALL = [
     networks,
     geoip,
     classify,
+    schedule,
 ]

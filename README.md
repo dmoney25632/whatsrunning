@@ -41,7 +41,8 @@ npx whatsrunning detect
 
 On first run the launcher sets itself up (see
 [Run it with npm / npx](#run-it-with-npm--npx) below). You still need
-**Python 3.9+** on your PATH and **macOS/Linux**.
+**Python 3.9+** on your PATH. It runs on **macOS, Linux and Windows 11** — see
+[Platform support](#platform-support) for the per-OS prerequisites.
 
 Or install the Python engine straight from a checkout with
 [pipx](https://pipx.pypa.io) (puts `whatsrunning` on your PATH so
@@ -101,7 +102,29 @@ whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
 
 # List the networks (homes) you've monitored
 whatsrunning networks
+
+# Monitor for a fixed time, then stop and restore automatically
+sudo whatsrunning spoof --duration 3h
 ```
+
+### Scheduled, unattended monitoring
+
+Monitor on a timer without sitting at the keyboard:
+
+```bash
+# Every day at 18:00, monitor for 3 hours (add --days mon,tue,... to limit days)
+sudo whatsrunning schedule add --at 18:00 --duration 3h
+whatsrunning schedule list
+sudo whatsrunning schedule remove <ID>
+```
+
+This installs a job with the OS scheduler — **launchd** on macOS, a **systemd
+timer** (or **cron**) on Linux, **Task Scheduler** on Windows — that runs
+`spoof --unattended`. For safety, an unattended run only proceeds on a network
+whose router you have **confirmed interactively at least once** (by typing the
+router IP during a normal `whatsrunning spoof`); otherwise it exits having
+changed nothing. Unattended runs open no prompts, write their output to
+`logs/` in the data directory, and still restore the network when they finish.
 
 ### The live view
 
@@ -198,7 +221,8 @@ registration:
   `register(subparsers)`, listed in `commands.ALL`.
 - **Platform** (`whatsrunning/platform/`): everything OS-specific (admin
   check, network detection, forwarding/ICMP-redirect sysctls,
-  notifications) behind one interface; macOS and Linux implemented.
+  notifications, capture-backend/console/ANSI helpers) behind one interface;
+  macOS, Linux and Windows implemented.
 - **Dashboard API** (`server.py`): `API_ROUTES` maps `/api/<name>` to
   `fn(ctx, query)`. Built in: `/api/stats`, `/api/networks`,
   `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`.
@@ -231,9 +255,28 @@ for new devices and new destination countries. Data is stored locally in
   device's traffic — often big streaming services — goes around the Mac.
 - Devices that hard-code their own DNS (some TVs, Chromecasts) reveal less,
   and DNS-over-HTTPS hides lookups (the TLS SNI still shows the resolver).
-- **macOS** is the primary target. **Linux** works best-effort (network
-  detection falls back to scapy's routing table; forwarding uses
-  `net.ipv4.ip_forward`). **Windows** is not supported yet (needs Npcap).
+- **macOS, Linux and Windows 11** are all supported (see
+  [Platform support](#platform-support)). On Windows, packet capture requires
+  Npcap; forwarding is per-interface, and some editions may also need the
+  "Routing and Remote Access" service for forwarding to take full effect — we
+  verify the setting took and otherwise carry on.
+
+## Platform support
+
+Installed the same way everywhere — `npx whatsrunning <cmd>` — on top of
+**Python 3.9+**. Packet capture needs elevation on every OS (the same as
+Wireshark/tcpdump).
+
+| OS | Prerequisites | Elevation for capture | Notes |
+|----|---------------|-----------------------|-------|
+| **macOS** | Python 3.9+ | `sudo` | Primary target. SSID may be hidden unless the terminal has Location Services permission (cosmetic). |
+| **Linux** | Python 3.9+, `python3-venv`, libpcap | `sudo` (or `CAP_NET_RAW`) | SSID via `iwgetid`/`nmcli`; Wi-Fi via `/sys/class/net`; desktop alerts via `notify-send` if present. |
+| **Windows 11** | Python 3.9+ (from python.org, "Add to PATH"), **[Npcap](https://npcap.com)** | Run from an **Administrator** terminal | Install Npcap with its default options — you do **not** need "WinPcap API-compatible mode" or "Support raw 802.11 traffic". |
+
+Npcap is not bundled (its licence forbids redistribution); the launcher
+detects it and links the installer if it's missing. On Windows the data
+directory is `%LOCALAPPDATA%\whatsrunning`; on macOS/Linux it stays
+`~/.whatsrunning`.
 
 ## Publishing a release
 
@@ -259,7 +302,9 @@ sudo npx whatsrunning spoof
 The engine itself is **Python** — packet capture needs raw sockets and
 `libpcap`, which Node can't do cleanly. So the npm package (in [`npm/`](npm/))
 is a thin launcher: on first run it finds Python 3, creates a private
-virtualenv under `~/.cache/whatsrunning`, installs the bundled engine wheel, and
-from then on just runs it. You still need **Python 3.9+** on your PATH and
-**macOS/Linux**. npm and a from-source `pipx install .` wrap the same Python
-engine.
+virtualenv (under `~/.cache/whatsrunning` on macOS/Linux, or
+`%LOCALAPPDATA%\whatsrunning\venv` on Windows), installs the bundled engine
+wheel, and from then on just runs it. You still need **Python 3.9+** on your
+PATH; see [Platform support](#platform-support) for the per-OS prerequisites
+(Windows also needs Npcap). npm and a from-source `pipx install .` wrap the
+same Python engine.

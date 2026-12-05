@@ -9,16 +9,72 @@ Safety, in order of priority:
 
 from __future__ import annotations
 
+import re
 import signal
 import sys
 import threading
 import time
 
-from .. import alerts, config, discover, paths
+from .. import alerts, config, discover, paths, platform
 from ..store import Store
 from .common import add_bind_args, detect_or_exit, print_network, require_admin, scan_range
 
 _PRUNE_EVERY = 3600.0
+
+
+def parse_duration(text: str | None) -> float | None:
+    """Seconds from "3h" / "90m" / "45s" / "2h30m" / "120" (bare = seconds).
+
+    Returns None for a missing value; raises ValueError for an unparseable one.
+    """
+    if text is None:
+        return None
+    s = str(text).strip().lower()
+    if not s:
+        return None
+    if re.fullmatch(r"\d+(\.\d+)?", s):
+        return float(s)
+    total = 0.0
+    matched = False
+    for num, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([hms])", s):
+        total += float(num) * {"h": 3600, "m": 60, "s": 1}[unit]
+        matched = True
+    if not matched or re.sub(r"\d+(?:\.\d+)?\s*[hms]", "", s).strip():
+        raise ValueError(f"could not understand duration {text!r} (try 3h, 90m, 45s)")
+    return total
+
+
+def _unattended_log() -> object:
+    """Open (and return) a timestamped log file for an unattended run.
+
+    Unattended runs have no terminal to watch, so everything they print goes
+    to data_dir()/logs/ instead. The file is line-buffered so a `tail -f`
+    keeps up, and ownership is handed back under sudo like the rest of the data.
+    """
+    logs = paths.data_dir() / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / time.strftime("spoof-%Y%m%d-%H%M%S.log")
+    f = open(path, "a", buffering=1, encoding="utf-8")
+    sys.stdout = f
+    sys.stderr = f
+    paths.give_back(logs)
+    return f
+
+
+def _monitor_quietly(stats, stop_event, on_tick=None, interval: float = 1.0) -> None:
+    """Like live.run_live but with no terminal UI — for unattended runs.
+
+    Drains stats and runs on_tick() (periodic save + alert dispatch) every
+    `interval` seconds until stop_event is set or Ctrl-C.
+    """
+    try:
+        while not stop_event.is_set():
+            stats.snapshot()        # advances counters the same way the live view does
+            if on_tick is not None:
+                on_tick()
+            stop_event.wait(interval)
+    except KeyboardInterrupt:
+        stop_event.set()
 
 
 class PeriodicSaver:
@@ -60,6 +116,21 @@ class PeriodicSaver:
 
 def run(args) -> None:
     require_admin()
+
+    unattended = getattr(args, "unattended", False)
+    if unattended:
+        _unattended_log()
+        print(f"\n  whatsrunning unattended run — {time.strftime('%Y-%m-%d %H:%M:%S')}")
+
+    # Capture needs a working backend (Npcap on Windows, libpcap elsewhere).
+    if not platform.capture_ready():
+        sys.exit("\n  " + platform.capture_hint())
+
+    try:
+        duration = parse_duration(getattr(args, "duration", None))
+    except ValueError as e:
+        sys.exit(f"  {e}")
+
     # Lazy imports: only pull in the capture engine when actually monitoring.
     from .. import live, monitor as mon_mod
     from ..monitor import Monitor
@@ -75,8 +146,9 @@ def run(args) -> None:
     print("  will restore every device's settings when you stop (Ctrl-C).")
     if info.hotspot:
         sys.exit("\n  Refusing to monitor a phone hotspot. Join your home Wi-Fi and re-run.")
-    if input("\n  Monitor this network? Type the router IP to confirm: ").strip() != info.gateway_ip:
-        sys.exit("  Not confirmed — nothing was changed.")
+    if not unattended:
+        if input("\n  Monitor this network? Type the router IP to confirm: ").strip() != info.gateway_ip:
+            sys.exit("  Not confirmed — nothing was changed.")
 
     print("\n  Discovering devices...")
     devices = discover.scan(scan_range(info), info.interface)
@@ -93,8 +165,9 @@ def run(args) -> None:
     print(f"  Will monitor {len(targets)} device(s) (router and this Mac excluded):")
     for d in targets:
         print(f"    {d.ip:<16} {d.label}")
-    if input("\n  Start? [y/N]: ").strip().lower() != "y":
-        sys.exit("  Cancelled — nothing was changed.")
+    if not unattended:
+        if input("\n  Start? [y/N]: ").strip().lower() != "y":
+            sys.exit("  Cancelled — nothing was changed.")
 
     stats = LiveStats()
     stats.set_devices(devices)
@@ -104,6 +177,16 @@ def run(args) -> None:
     gdb = geo.GeoDB.load()
     store = Store()
     store.touch_network(network_id, gateway_ip=info.gateway_ip, label=info.ssid)
+    # An unattended run is allowed ONLY on a network whose router the owner
+    # confirmed interactively before; otherwise it changes nothing and exits.
+    if unattended:
+        if not store.network_confirmed(network_id):
+            store.close()
+            sys.exit("  This network has not been confirmed interactively — "
+                     "run `whatsrunning spoof` once and confirm it first. "
+                     "Nothing was changed.")
+    else:
+        store.confirm_network(network_id)
     stats.configure(geo=(gdb.country_code if gdb else None),
                     baseline_devices=store.known_device_ips(network_id),
                     baseline_macs=store.known_device_macs(network_id),
@@ -155,10 +238,49 @@ def run(args) -> None:
     for sig in stop_signals:
         signal.signal(sig, _interrupt)
 
+    # The network restore + final save, run exactly once however we stop:
+    # Ctrl-C / signal (via the finally below), the duration timer, or — on
+    # Windows, which has no SIGHUP — the console window being closed. A lock
+    # keeps the console-close thread from racing a save already in progress.
+    restore_lock = threading.Lock()
+    restored = {"done": False}
+    timer: threading.Timer | None = None
+
+    def _restore() -> None:
+        with restore_lock:
+            if restored["done"]:
+                return
+            restored["done"] = True
+            for sig in stop_signals:   # an impatient second Ctrl-C can't abort this
+                try:
+                    signal.signal(sig, signal.SIG_IGN)
+                except (ValueError, OSError):
+                    pass              # not on the main thread (console-close path)
+            if timer is not None:
+                timer.cancel()
+            print("\n  Stopping — restoring the network...")
+            if srv is not None:
+                srv.shutdown()
+                srv.server_close()
+            mon.teardown()
+            try:
+                saver.flush()
+                store.end_session(session_id)
+            except Exception as e:  # noqa: BLE001
+                print(f"  (could not save the last few seconds: {e})")
+            store.close()
+            paths.give_back()
+            print(f"  Done. Network restored. Saved to {paths.data_dir() / 'data.db'}\n")
+
     def on_tick():
+        if restored["done"]:
+            raise KeyboardInterrupt
         guard["busy"] = True
         try:
-            saver.tick()
+            with restore_lock:
+                saver.tick()
+        except KeyboardInterrupt:
+            raise
         except Exception as e:  # a failed save must never stop monitoring
             saver.last_error = e
         finally:
@@ -167,33 +289,29 @@ def run(args) -> None:
             guard["pending"] = False
             raise KeyboardInterrupt
 
+    # Windows has no SIGHUP; register a console control handler so closing the
+    # window / logging off runs the same restore (a no-op on POSIX).
+    platform.install_console_close_handler(_restore)
+
     try:
         mon.start()
-        live.run_live(stats, mon.stopped, on_tick=on_tick)   # renders until Ctrl-C
+        if duration is not None:
+            timer = threading.Timer(duration, mon.stop)
+            timer.daemon = True
+            timer.start()
+            print(f"  Monitoring for {int(duration)}s, then stopping automatically.")
+        loop = _monitor_quietly if unattended else live.run_live
+        loop(stats, mon.stopped, on_tick=on_tick)   # runs until stop / Ctrl-C
     except KeyboardInterrupt:
         mon.stop()
     except RuntimeError as e:
         print(f"\n  {e}")
     finally:
-        # Don't let an impatient second Ctrl-C abort the restore halfway.
-        for sig in stop_signals:
-            signal.signal(sig, signal.SIG_IGN)
-        print("\n  Stopping — restoring the network...")
-        if srv is not None:
-            srv.shutdown()
-            srv.server_close()
-        mon.teardown()
-        try:
-            saver.flush()
-            store.end_session(session_id)
-        except Exception as e:  # noqa: BLE001
-            print(f"  (could not save the last few seconds: {e})")
-        store.close()
-        paths.give_back()
-        print(f"  Done. Network restored. Saved to {paths.data_dir() / 'data.db'}\n")
-        from . import report as report_cmd
-        args.network = network_id
-        report_cmd.run(args)
+        _restore()
+        if not unattended:
+            from . import report as report_cmd
+            args.network = network_id
+            report_cmd.run(args)
 
 
 def register(subparsers) -> None:
@@ -201,5 +319,10 @@ def register(subparsers) -> None:
     p.add_argument("--ui", action="store_true", help="also serve the live web dashboard")
     p.add_argument("--notify", action="store_true",
                    help="desktop notifications for alerts (warn and above)")
+    p.add_argument("--duration", default=None, metavar="T",
+                   help="stop automatically after this long (e.g. 3h, 90m, 45s)")
+    p.add_argument("--unattended", action="store_true",
+                   help="run with no prompts or live view (for scheduled runs); "
+                        "allowed only on a network confirmed interactively first")
     add_bind_args(p)
     p.set_defaults(func=run)
