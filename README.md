@@ -56,13 +56,14 @@ Or in a virtual environment for development:
 
 ```bash
 python3 -m venv .venv
-./.venv/bin/pip install -e .
+./.venv/bin/pip install -U pip     # needed first on Python 3.9: its bundled pip
+./.venv/bin/pip install -e .       # is too old for an editable install of this project
 ```
 
 ## Run it from this checkout (quickest on your own Mac)
 
 ```bash
-python3 -m venv .venv && ./.venv/bin/pip install -e .   # once
+python3 -m venv .venv && ./.venv/bin/pip install -U pip && ./.venv/bin/pip install -e .   # once
 ./.venv/bin/whatsrunning detect                          # check you're on home Wi-Fi
 sudo ./.venv/bin/whatsrunning spoof --ui                 # monitor + live dashboard
 ```
@@ -70,7 +71,13 @@ sudo ./.venv/bin/whatsrunning spoof --ui                 # monitor + live dashbo
 Then open <http://127.0.0.1:7777>. Join your **home Wi-Fi** first: `detect`
 warns you if the Mac is on a phone's Personal Hotspot, where there are no home
 devices to see. Files land in your own `~/.whatsrunning/` and stay owned by
-you, even though `spoof` runs under sudo.
+you, even though `spoof` runs under sudo. Because root is writing into a
+directory you control, it is careful there: it refuses a data directory that is
+a symlink or belongs to someone else, never follows symlinks or hard links when
+writing or handing files back, and creates its own files (logs, `--pcap`,
+exports, downloads) without following links. `--data-dir PATH` (before the
+command, e.g. `whatsrunning --data-dir ~/wr report`) or `$WHATSRUNNING_HOME`
+uses another data directory.
 
 ## Use
 
@@ -129,19 +136,55 @@ whatsrunning oui-update
 Monitor on a timer without sitting at the keyboard:
 
 ```bash
+# Once, on the network you want to monitor: confirm its router interactively.
+sudo whatsrunning spoof
 # Every day at 18:00, monitor for 3 hours (add --days mon,tue,... to limit days)
 sudo whatsrunning schedule add --at 18:00 --duration 3h
-whatsrunning schedule list
+whatsrunning schedule list                 # works without sudo
 sudo whatsrunning schedule remove <ID>
+sudo whatsrunning schedule remove --all    # every job; offers to remove the engine too
 ```
 
 This installs a job with the OS scheduler — **launchd** on macOS, a **systemd
-timer** (or **cron**) on Linux, **Task Scheduler** on Windows — that runs
-`spoof --unattended`. For safety, an unattended run only proceeds on a network
-whose router you have **confirmed interactively at least once** (by typing the
-router IP during a normal `whatsrunning spoof`); otherwise it exits having
-changed nothing. Unattended runs open no prompts, write their output to
-`logs/` in the data directory, and still restore the network when they finish.
+timer** (or a file in **/etc/cron.d**) on Linux, **Task Scheduler** (as SYSTEM)
+on Windows — that runs `spoof --unattended`. For safety, an unattended run only
+proceeds on a network whose router you have **confirmed interactively at least
+once** (by typing the router IP during a normal `sudo whatsrunning spoof`);
+otherwise it exits having changed nothing. `schedule add` checks this for the
+network you're on now and refuses (unless `--force`) if it isn't confirmed yet.
+
+**Where its data goes.** The job runs as root/SYSTEM, which has no idea who you
+are, so `schedule add` writes your data directory (and, on macOS/Linux, your
+user and group id) into the job. Scheduled runs use your normal data, hand
+files back to you, and write their output to `logs/` in your data directory
+(`scheduled.log` plus one `spoof-*.log` per run). Anything that fails before
+Python even starts goes to `/var/log/whatsrunning-<ID>.log` (launchd, cron) or
+the systemd journal.
+
+**A root-owned engine.** The job runs as root, so it must not run code you (or
+any program running as you) can change — like the npm launcher's venv in
+`~/.cache`, or a pipx/project venv. `schedule add` therefore installs a separate
+copy of whatsrunning that only root/Administrators can modify, and the job runs
+that:
+
+| OS | Engine | Protection |
+|---|---|---|
+| macOS / Linux | `/usr/local/lib/whatsrunning/venv` (or `/Library/Application Support/whatsrunning`, `/opt/whatsrunning` if `/usr/local/lib` isn't root-only) | owner root, mode 755, nothing group/world-writable |
+| Windows | `%ProgramData%\whatsrunning\venv` | owner Administrators; write only Administrators + SYSTEM, Users read |
+
+It is built from the whatsrunning you're running (its dependencies come from
+PyPI, so the first `schedule add` needs internet) and refreshed by `schedule add`
+whenever that changes — re-run `schedule add` after upgrading. Before writing a
+job, `schedule add` checks the engine, the Python it is based on (interpreter
+and standard library) and every directory above them, and **refuses** if any of
+it is writable by a non-admin user. A Homebrew or per-user Python fails that
+check (your user owns it); point `--python` at one that root owns, e.g.
+`sudo whatsrunning schedule add --python /usr/bin/python3 ...` (on macOS that is
+the Command Line Tools Python; on Windows install Python "for all users").
+`schedule list` marks jobs made by older versions, which ran your own Python as
+root, as **UNSAFE** — remove and re-add them. `schedule remove --all` removes
+every job and offers to delete the engine (`--remove-engine` / `--keep-engine`
+skip the question).
 
 ### The live view
 
@@ -423,11 +466,19 @@ whatsrunning ask --model claude-opus-5-5 "anything unusual this week?"
 ```
 
 This is the **only** feature that sends anything off your machine, and only
-when you run it. It sends an **aggregated summary** — device display names
-and makers, category percentages, top domains with counts, estimated app
-minutes, byte totals and bytes per hour, alerts as text — never packets, pcap
-data, MAC or IP addresses, or local (`.local`/reverse-lookup) names. It prints
-exactly what will be sent and asks before sending (skip with `--yes`). It
+when you run it. It sends an **aggregated summary**, and nothing else:
+
+- a generic network name — **"Home 1"** (2, 3... for other networks), not your
+  own label or Wi-Fi name; `--include-network-name` sends your label instead
+- your **timezone**, when the summary was made and the period it covers
+- per device: display name, maker, **your device group** (e.g. "Kids"), bytes
+  up/down, bytes per hour, a category mix, top domains with counts, estimated
+  app minutes per day and the countries it contacted
+- alerts as text (addresses removed) and the names of new devices
+
+Never packets, pcap data, MAC or IP addresses, or local (`.local`/reverse-lookup)
+names. It prints a plain-English list of the above followed by the exact
+request, and asks before sending (skip with `--yes`). It
 talks to the Messages API with the standard library (default model
 `claude-sonnet-5-5`; `--model claude-opus-5-5` for deeper questions) and
 enables server-side refusal fallbacks on models that support them.
@@ -586,4 +637,8 @@ virtualenv (under `~/.cache/whatsrunning` on macOS/Linux, or
 wheel, and from then on just runs it. You still need **Python 3.9+** on your
 PATH; see [Platform support](#platform-support) for the per-OS prerequisites
 (Windows also needs Npcap). npm and a from-source `pipx install .` wrap the
-same Python engine.
+same Python engine. The launcher upgrades pip in its venv before installing
+the engine (Python 3.9's bundled pip is too old), waits for the engine to
+finish (so after Ctrl-C the prompt only comes back once the network has been
+restored), and passes `kill`/SIGTERM on to it — while not re-sending a Ctrl-C
+or hang-up the terminal already delivered to both.

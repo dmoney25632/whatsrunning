@@ -23,6 +23,7 @@ import copy
 import json
 from pathlib import Path
 
+from . import paths
 from .paths import data_dir
 
 DEFAULTS: dict = {
@@ -59,7 +60,8 @@ def load(path: Path | None = None) -> dict:
 def save(cfg: dict, path: Path | None = None) -> Path:
     p = Path(path or config_path())
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n")
+    # Atomic, never follows a symlink at config.json, yours even under sudo.
+    paths.atomic_write(p, json.dumps(cfg, indent=2, sort_keys=True) + "\n", mode=0o644)
     return p
 
 

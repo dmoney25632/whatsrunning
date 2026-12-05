@@ -260,9 +260,10 @@ def test_systemd_backend_add_list_remove(monkeypatch, tmp_path):
     assert b.list() == []
 
 
-def test_cron_backend_add_list_remove(monkeypatch):
+def test_cron_backend_add_list_remove(monkeypatch, tmp_path):
     table = {"lines": []}
     b = schedule.CronBackend()
+    b.dir = tmp_path / "no-cron.d"     # no /etc/cron.d: falls back to root's crontab
     monkeypatch.setattr(b, "_read", lambda: list(table["lines"]))
     monkeypatch.setattr(b, "_write", lambda lines: table.__setitem__("lines", list(lines)))
     run = schedule.ScheduledRun(hour=7, minute=30, duration="1h", id="cid9012")

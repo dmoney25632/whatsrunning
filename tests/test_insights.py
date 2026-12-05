@@ -349,7 +349,10 @@ def test_ask_context_is_aggregated_only(st):
     assert tv["apps_estimated"][0]["app"] == "Netflix"
     assert tv["top_domains"][0]["domain"] == "acr-us.samsungacr.com"
     assert any(k.endswith("20:00") for k in tv["bytes_by_hour"])
-    assert ctx["network"] == "Home"
+    # The real network label (often the Wi-Fi name) is opt-in; default is generic.
+    assert ctx["network"] == "Home 1"
+    named = ask.build_context(st, NID, days=2, now=NOW, include_network_name=True)
+    assert named["network"] == "Home"
     assert any("China" in a["text"] for a in ctx["alerts"])
 
 

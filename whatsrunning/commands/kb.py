@@ -112,8 +112,8 @@ def label_domain(host: str, company: str | None, category: str | None,
     data.setdefault("_comment", "Your own domain labels, merged over whatsrunning's bundled "
                                 "knowledge base. Edit freely or use `whatsrunning label-domain`.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-    paths.give_back(path.parent)
+    # Atomic, never follows a symlink, yours even under sudo (fchown'd temp file).
+    paths.atomic_write(path, json.dumps(data, indent=2, sort_keys=True) + "\n", mode=0o644)
     knowledge.reload()
     return entry
 

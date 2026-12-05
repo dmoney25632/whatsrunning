@@ -13,7 +13,6 @@ is used). '#' and ';' start comments.
 from __future__ import annotations
 
 import ipaddress
-import os
 import re
 import time
 import urllib.request
@@ -21,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ..analyzers.base import clean_host
+from .. import paths
 from ..paths import data_dir
 
 _SINK_IPS = {"0.0.0.0", "127.0.0.1", "::", "::1"}
@@ -131,8 +131,12 @@ def update(feeds: dict, directory: Path | None = None, fetch=None) -> dict:
     A feed that fails keeps its previous file. Files are written atomically.
     """
     fetch = fetch or _fetch
-    d = Path(directory) if directory is not None else threats_dir()
-    d.mkdir(parents=True, exist_ok=True)
+    if directory is not None:
+        d = Path(directory)
+        d.mkdir(parents=True, exist_ok=True)
+    else:
+        td = threats_dir()
+        d = paths.secure_subdir(td.name, td.parent)   # not a symlink; yours under sudo
     results: dict = {}
     for name, url in feeds.items():
         if not _NAME_RE.match(name or ""):
@@ -143,9 +147,10 @@ def update(feeds: dict, directory: Path | None = None, fetch=None) -> dict:
                 raise RuntimeError("feed URLs must be https://")
             text = fetch(url).decode("utf-8", errors="ignore")
             ips, hosts = parse_feed(text)
-            tmp = d / f".{name}.txt.tmp"
-            tmp.write_text(f"# {name} downloaded {time.strftime('%Y-%m-%d %H:%M:%S')}\n" + text)
-            os.replace(tmp, d / f"{name}.txt")
+            # Unpredictable O_EXCL temp name, then rename (never follows a link).
+            paths.atomic_write(d / f"{name}.txt",
+                               f"# {name} downloaded {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                               + text, mode=0o644)
             results[name] = {"ok": True, "ips": len(ips), "hosts": len(hosts), "error": None}
         except Exception as e:  # noqa: BLE001
             results[name] = {"ok": False, "ips": 0, "hosts": 0, "error": str(e)}

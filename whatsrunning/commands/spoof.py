@@ -46,19 +46,25 @@ def parse_duration(text: str | None) -> float | None:
 
 
 def _unattended_log() -> object:
-    """Open (and return) a timestamped log file for an unattended run.
+    """Open (and return) a new timestamped log file for an unattended run.
 
     Unattended runs have no terminal to watch, so everything they print goes
     to data_dir()/logs/ instead. The file is line-buffered so a `tail -f`
-    keeps up, and ownership is handed back under sudo like the rest of the data.
+    keeps up. It is created as root inside a directory the user controls, so
+    the logs dir must be a real directory (not a symlink) and the file gets a
+    fresh, unpredictable name opened O_CREAT|O_EXCL|O_NOFOLLOW; under sudo the
+    open descriptor is handed back to the user (fchown).
     """
-    logs = paths.data_dir() / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    path = logs / time.strftime("spoof-%Y%m%d-%H%M%S.log")
-    f = open(path, "a", buffering=1, encoding="utf-8")
+    import secrets
+    try:
+        paths.check_data_dir()
+        logs = paths.secure_subdir("logs")
+        name = time.strftime("spoof-%Y%m%d-%H%M%S-") + secrets.token_hex(4) + ".log"
+        f = paths.open_private(logs / name, binary=False, buffering=1)
+    except OSError as e:
+        sys.exit(f"  Unattended run: can't open a log file ({e}). Nothing was changed.")
     sys.stdout = f
     sys.stderr = f
-    paths.give_back(logs)
     return f
 
 

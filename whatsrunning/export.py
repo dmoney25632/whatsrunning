@@ -168,18 +168,42 @@ def render(rows: list, fmt: str, meta: dict | None = None) -> str:
                 fields.append(k)
     w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     if fields:
-        w.writeheader()
-        w.writerows(rows)
+        w.writerow({f: csv_safe(f) for f in fields})
+        w.writerows({k: csv_safe(v) for k, v in r.items()} for r in rows)
     return buf.getvalue()
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value):
+    """Defuse spreadsheet formula injection in a CSV cell.
+
+    Hostnames, DHCP names and DNS names come from devices on the network, so
+    a cell like `=HYPERLINK(...)` could run as a formula when the CSV is opened
+    in Excel/Sheets/Numbers. Text starting with = + - @ tab or CR gets a
+    leading single quote; numbers are left alone. A bare CR inside a cell is
+    turned into LF so the csv writer quotes the cell (it only quotes for the
+    "\\n" line terminator) and the row can't be split by a CR-aware reader.
+    """
+    if not isinstance(value, str):
+        return value
+    if value.startswith(_FORMULA_START):
+        value = "'" + value
+    if "\r" in value:
+        value = value.replace("\r\n", "\n").replace("\r", "\n")
+    return value
+
+
 def write(text: str, out: str) -> Path | None:
-    """Write to a file (owned by you even under sudo), or stdout for '-'."""
+    """Write to a file (0600, owned by you even under sudo), or stdout for '-'."""
     if out == "-":
         import sys
         sys.stdout.write(text)
         return None
     p = Path(out).expanduser()
-    p.write_text(text)
-    paths.give_back(p)
+    # Under sudo this runs as root: never follow a symlink at `out`, refuse a
+    # hard-linked file, and hand the open descriptor back to you.
+    with paths.open_private(p, mode=0o600) as fh:
+        fh.write(text.encode("utf-8"))
     return p

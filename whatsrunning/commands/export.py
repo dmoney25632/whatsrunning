@@ -22,7 +22,10 @@ def run(args) -> None:
         store.close()
     meta = {"what": args.what, "network_id": nid, "since": since, "exported": time.time()}
     text = export.render(rows, args.format, meta)
-    path = export.write(text, args.output)
+    try:
+        path = export.write(text, args.output)
+    except OSError as e:
+        sys.exit(f"  Could not write {args.output}: {e}")
     if path is not None:
         print(f"  Wrote {len(rows)} {args.what} rows to {path}", file=sys.stderr)
 

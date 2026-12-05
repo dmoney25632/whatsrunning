@@ -14,7 +14,7 @@
  * Windows, packet capture additionally needs Npcap (https://npcap.com).
  */
 
-const { spawnSync } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -100,6 +100,8 @@ function ensureEngine(pyPrefix) {
       log("make sure the venv module is available (Debian/Ubuntu: sudo apt install python3-venv).");
       process.exit(1);
     }
+    // Upgrade pip FIRST: the pip bundled with Python 3.9 is too old to install
+    // some wheels/metadata cleanly. Only then install the engine wheel.
     spawnSync(vpy, ["-m", "pip", "install", "--quiet", "--upgrade", "pip"], { stdio: "inherit" });
     r = spawnSync(vpy, ["-m", "pip", "install", "--quiet", wheel], { stdio: "inherit" });
     if (r.status !== 0) {
@@ -161,8 +163,68 @@ function main() {
   }
 
   const vpy = ensureEngine(py);
-  const r = spawnSync(vpy, ["-m", "whatsrunning", ...args], { stdio: "inherit" });
-  process.exit(r.status === null ? 1 : r.status);
+  runEngine(vpy, args, bundledWheel());
 }
 
-main();
+// Which signals to pass on to the engine. The engine restores the network when
+// it is interrupted, so it must (a) get the signal when only this launcher is
+// signalled (`kill <pid>`, a supervisor, a closed pipe), (b) NOT get it twice
+// when the terminal already delivered it to the whole foreground process group
+// (Ctrl-C, terminal hang-up) — a second signal mid-restore is exactly what the
+// engine guards against — and (c) be waited for, so the shell prompt only
+// returns once the restore has finished.
+function forwardedSignals(platform, interactive) {
+  if (platform === "win32") {
+    // Ctrl-C / Ctrl-Break / console close reach every process attached to the
+    // console, the engine included. Never re-send them; just stay alive.
+    return [];
+  }
+  // SIGTERM is never sent by the terminal: always forward it. SIGINT/SIGHUP
+  // come from the terminal to the whole group when we're interactive, so
+  // forward those only when not attached to a terminal.
+  return interactive ? ["SIGTERM"] : ["SIGINT", "SIGTERM", "SIGHUP"];
+}
+
+function runEngine(vpy, args, wheel) {
+  // Lets `schedule add` reuse this exact wheel for the root-owned engine.
+  const env = Object.assign({}, process.env);
+  if (wheel) env.WHATSRUNNING_WHEEL = wheel;
+  const child = spawn(vpy, ["-m", "whatsrunning", ...args], { stdio: "inherit", env });
+
+  const interactive = Boolean(process.stdin.isTTY);
+  const forwarded = forwardedSignals(process.platform, interactive);
+  const handlers = {};
+  for (const sig of forwarded) {
+    handlers[sig] = () => {
+      try { child.kill(sig); } catch (e) { /* already gone */ }
+    };
+  }
+  // Signals we don't forward must still not kill the launcher before the
+  // engine is done (it's restoring the network); keep a no-op handler.
+  const all = process.platform === "win32" ? ["SIGINT", "SIGBREAK", "SIGHUP"]
+                                           : ["SIGINT", "SIGTERM", "SIGHUP"];
+  for (const sig of all) {
+    if (!handlers[sig]) handlers[sig] = () => {};
+  }
+  for (const sig of Object.keys(handlers)) {
+    try { process.on(sig, handlers[sig]); } catch (e) { /* unsupported here */ }
+  }
+
+  child.on("error", (e) => {
+    log(`could not start the engine: ${e.message}`);
+    process.exit(1);
+  });
+  child.on("exit", (code, signal) => {
+    for (const sig of Object.keys(handlers)) process.removeListener(sig, handlers[sig]);
+    if (signal) {
+      // Die the same way the engine did, so callers see the real reason.
+      try { process.kill(process.pid, signal); } catch (e) { /* fall through */ }
+      process.exit(1);
+    }
+    process.exit(code === null ? 1 : code);
+  });
+}
+
+module.exports = { forwardedSignals, runEngine };
+
+if (require.main === module) main();

@@ -19,6 +19,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
+        # Upgrade pip first: Python 3.9's bundled pip can't do an editable
+        # install of a pyproject-only project.
         run: |
           python -m pip install --upgrade pip
           pip install -e .
