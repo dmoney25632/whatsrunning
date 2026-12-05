@@ -7,7 +7,7 @@ requires-python = ">=3.9"
 license = {text = "MIT"}
 authors = [{name = "Dayton Runyan"}]
 keywords = ["network", "monitoring", "privacy", "dns", "security", "home-network", "packets", "arp"]
-dependencies = ["scapy>=2.5"]
+dependencies = ["scapy>=2.5", "cryptography>=3.4"]
 
 classifiers = [
     "Development Status :: 3 - Alpha",

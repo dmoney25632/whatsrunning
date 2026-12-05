@@ -11,6 +11,11 @@ from .common import NetworkInfo, build_info, detect_via_scapy, run, sysctl_get, 
 
 FORWARD_KEY = "net.ipv4.ip_forward"
 REDIRECT_KEY = "net.ipv4.conf.all.send_redirects"
+FORWARD6_KEY = "net.ipv6.conf.all.forwarding"
+# Linux has no sysctl to stop *sending* ICMPv6 redirects, so redirects6 is a
+# no-op here; see monitor6.py. (net.ipv6.conf.all.forwarding above is the one
+# that matters for passing IPv6 through this machine.)
+REDIRECT6_KEY = None
 
 
 def is_admin() -> bool:
@@ -51,6 +56,42 @@ def get_redirects() -> str | None:
 
 def set_redirects(value: str) -> bool:
     return sysctl_set(REDIRECT_KEY, value)
+
+
+def get_forwarding6() -> str | None:
+    return sysctl_get(FORWARD6_KEY)
+
+
+def set_forwarding6(value: str) -> bool:
+    return sysctl_set(FORWARD6_KEY, value)
+
+
+def get_redirects6() -> str | None:
+    return sysctl_get(REDIRECT6_KEY) if REDIRECT6_KEY else None
+
+
+def set_redirects6(value: str) -> bool:
+    return sysctl_set(REDIRECT6_KEY, value) if REDIRECT6_KEY else False
+
+
+def default_gateway6(iface: str | None = None) -> str | None:
+    """The router's IPv6 address for the default route (usually link-local)."""
+    for line in run(["ip", "-6", "route", "show", "default"]).splitlines():
+        parts = line.split()
+        if "via" in parts:
+            return parts[parts.index("via") + 1].split("%", 1)[0]
+    return None
+
+
+def ipv6_neighbors(iface: str | None = None) -> list[tuple[str, str]]:
+    """(ipv6, mac) pairs from the Linux neighbor table (`ip -6 neigh`)."""
+    out = []
+    for line in run(["ip", "-6", "neigh", "show"]).splitlines():
+        parts = line.split()
+        if len(parts) >= 1 and ":" in parts[0] and "lladdr" in parts:
+            mac = parts[parts.index("lladdr") + 1].lower()
+            out.append((parts[0].split("%", 1)[0], mac))
+    return out
 
 
 def notify(title: str, body: str) -> None:

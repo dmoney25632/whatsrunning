@@ -61,3 +61,37 @@ def set_redirects(value: str) -> bool:
 
 def notify(title: str, body: str) -> None:
     impl.notify(title, body)
+
+
+# -- IPv6 (see monitor6.py) -------------------------------------------------
+# Implemented on darwin/linux; absent on the Windows stub, so these resolve
+# through getattr with safe fallbacks ("no IPv6 control available") rather than
+# requiring an edit to windows.py.
+def get_forwarding6() -> str | None:
+    fn = getattr(impl, "get_forwarding6", None)
+    return fn() if fn else None
+
+
+def set_forwarding6(value: str) -> bool:
+    fn = getattr(impl, "set_forwarding6", None)
+    return fn(value) if fn else False
+
+
+def get_redirects6() -> str | None:
+    fn = getattr(impl, "get_redirects6", None)
+    return fn() if fn else None
+
+
+def set_redirects6(value: str) -> bool:
+    fn = getattr(impl, "set_redirects6", None)
+    return fn(value) if fn else False
+
+
+def default_gateway6(iface: str | None = None) -> str | None:
+    fn = getattr(impl, "default_gateway6", None)
+    return fn(iface) if fn else None
+
+
+def ipv6_neighbors(iface: str | None = None) -> list:
+    fn = getattr(impl, "ipv6_neighbors", None)
+    return fn(iface) if fn else []

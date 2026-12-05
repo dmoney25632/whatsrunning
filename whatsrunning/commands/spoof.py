@@ -14,7 +14,8 @@ import sys
 import threading
 import time
 
-from .. import alerts, config, discover, paths
+from .. import alerts, analyzers, config, discover, paths, platform, vendors
+from ..discover import Device
 from ..store import Store
 from .common import add_bind_args, detect_or_exit, print_network, require_admin, scan_range
 
@@ -113,14 +114,50 @@ def run(args) -> None:
     if args.notify or cfg.get("notify"):
         alerts.enable_notify(cfg.get("notify_min_severity", "warn"))
 
+    # Follow devices that join mid-session (unless --no-follow-new): add a
+    # NewDeviceAnalyzer and point ctx.on_new_device at the running Monitor.
+    anlz = analyzers.build(config=cfg)
+    if args.follow_new:
+        from ..analyzers.newdev import NewDeviceAnalyzer
+        anlz.append(NewDeviceAnalyzer())
     processor = PacketProcessor(stats, our_mac=our_mac, our_ip=info.local_ip,
                                 gateway_ip=info.gateway_ip, gateway_mac=gateway_mac,
-                                network_id=network_id, config=cfg)
+                                network_id=network_id, config=cfg, analyzers=anlz)
     mon = Monitor(info.interface, info.gateway_ip, targets, processor,
                   our_mac=our_mac, gateway_mac=gateway_mac)
 
+    # IPv6 redirection (unless --no-ipv6); does nothing if the network has none.
+    mon6 = None
+    if args.ipv6:
+        from ..monitor6 import Monitor6
+        mon6 = Monitor6(info.interface, platform.default_gateway6(info.interface),
+                        {d.mac for d in targets}, our_mac=our_mac, gateway_mac=gateway_mac)
+
+    if args.follow_new:
+        def _follow_new(ip: str, mac: str) -> None:
+            dev = Device(ip=ip, mac=mac, vendor=vendors.lookup(mac))
+            if mon.add_target(dev):
+                stats.learn_mac(ip, mac)
+                if mon6 is not None:
+                    mon6.target_macs.add((mac or "").lower())
+        processor.ctx.on_new_device = _follow_new
+
+    # Opt-in full-packet recording (default stays metadata-only).
+    recorder = None
+    if args.pcap:
+        from ..pcap import PcapRecorder
+        recorder = PcapRecorder(args.pcap, int(args.pcap_max_mb) * 1024 * 1024,
+                                devices=args.pcap_device, give_back=paths.give_back)
+        recorder.start()
+        processor.taps = [recorder.tap]
+        scope = (f" for {len(args.pcap_device)} device(s)" if args.pcap_device else "")
+        print(f"\n  ! Recording FULL packets{scope} to {args.pcap} (limit {args.pcap_max_mb} MB).")
+        print("    HTTPS contents stay encrypted — only envelopes and cleartext are readable.")
+
     problem = mon.preflight()
     if problem:
+        if recorder is not None:
+            recorder.close()
         store.close()
         sys.exit(f"  Can't start safely: {problem}. Nothing was changed.")
 
@@ -169,6 +206,10 @@ def run(args) -> None:
 
     try:
         mon.start()
+        if mon6 is not None:
+            mon6.start()
+            if mon6.enabled:
+                print("  IPv6 traffic is being redirected too.")
         live.run_live(stats, mon.stopped, on_tick=on_tick)   # renders until Ctrl-C
     except KeyboardInterrupt:
         mon.stop()
@@ -182,7 +223,12 @@ def run(args) -> None:
         if srv is not None:
             srv.shutdown()
             srv.server_close()
+        if mon6 is not None:
+            mon6.teardown()
         mon.teardown()
+        if recorder is not None:
+            recorder.close()
+            print(f"  Saved {recorder.packets} packet(s) to {args.pcap}")
         try:
             saver.flush()
             store.end_session(session_id)
@@ -201,5 +247,16 @@ def register(subparsers) -> None:
     p.add_argument("--ui", action="store_true", help="also serve the live web dashboard")
     p.add_argument("--notify", action="store_true",
                    help="desktop notifications for alerts (warn and above)")
+    p.add_argument("--no-ipv6", dest="ipv6", action="store_false",
+                   help="don't redirect IPv6 (IPv4 only)")
+    p.add_argument("--no-follow-new", dest="follow_new", action="store_false",
+                   help="don't start redirecting devices that join mid-session")
+    p.add_argument("--pcap", metavar="FILE", default=None,
+                   help="also record full packets to a pcap file (Wireshark-readable); "
+                        "default is metadata-only")
+    p.add_argument("--pcap-max-mb", type=int, default=500, metavar="N",
+                   help="stop recording after the pcap reaches N MB (default 500)")
+    p.add_argument("--pcap-device", action="append", default=[], metavar="IP_OR_MAC",
+                   help="record only this device (repeatable); default records all")
     add_bind_args(p)
-    p.set_defaults(func=run)
+    p.set_defaults(func=run, ipv6=True, follow_new=True)

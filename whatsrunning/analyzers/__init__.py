@@ -19,6 +19,8 @@ from __future__ import annotations
 from .base import Analyzer, AnalyzerFactory, CaptureContext  # noqa: F401
 from .dns import DnsQueryAnalyzer, DnsResponseAnalyzer
 from .flows import FlowAnalyzer
+from .ipv6 import Ipv6Analyzer
+from .quic import QuicSniAnalyzer
 from .tls import TlsSniAnalyzer
 
 DEFAULT_ANALYZERS: list = [
@@ -26,6 +28,8 @@ DEFAULT_ANALYZERS: list = [
     DnsResponseAnalyzer,
     TlsSniAnalyzer,
     FlowAnalyzer,
+    Ipv6Analyzer,
+    QuicSniAnalyzer,
 ]
 
 

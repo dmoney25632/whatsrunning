@@ -23,6 +23,15 @@ except ImportError:  # pragma: no cover
 
 from scapy.layers.inet import IP
 
+try:
+    from scapy.layers.inet6 import IPv6
+except Exception:  # pragma: no cover - scapy always ships inet6
+    IPv6 = None  # type: ignore
+
+from scapy.layers.l2 import Ether
+
+_BAD_MACS = {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00", ""}
+
 
 class Analyzer(Protocol):
     """Structural type: anything callable as analyzer(pkt, ctx)."""
@@ -41,11 +50,20 @@ class CaptureContext:
     gateway_mac  the router's MAC, lowercase (str or None)
     network_id   id of the network being monitored (router MAC) or None
     config       the loaded config dict (see config.py); {} if none
+    on_new_device  callback(ip, mac) when a device not in the target list is
+                 seen mid-session (set by `spoof` unless --no-follow-new); None
+                 means "don't follow new devices".
+
+    v6_owner     {IPv6 address -> device MAC}, learned from captured uploads so
+                 that downloads (which arrive from the router's MAC) can be
+                 attributed back to the right device. Shared by every analyzer
+                 on this context.
     """
 
     def __init__(self, stats, our_ip: Optional[str] = None, our_mac: Optional[str] = None,
                  gateway_ip: Optional[str] = None, gateway_mac: Optional[str] = None,
-                 network_id: Optional[str] = None, config: Optional[Dict] = None):
+                 network_id: Optional[str] = None, config: Optional[Dict] = None,
+                 on_new_device=None):
         self.stats = stats
         self.our_ip = our_ip
         self.our_mac = (our_mac or "").lower() or None
@@ -53,6 +71,8 @@ class CaptureContext:
         self.gateway_mac = (gateway_mac or "").lower() or None
         self.network_id = network_id
         self.config = config or {}
+        self.on_new_device = on_new_device
+        self.v6_owner: Dict[str, str] = {}
 
     def is_lan(self, ip: str) -> bool:
         return is_lan(ip)
@@ -72,6 +92,54 @@ class CaptureContext:
         if is_lan(dst) and dst != self.our_ip:
             return dst
         return None
+
+    # -- IPv6 attribution --------------------------------------------------
+    def _mac_to_ipv4(self, mac: str) -> Optional[str]:
+        """The IPv4 address LiveStats already keys this device by, if any.
+
+        Keeping IPv6 activity under the device's IPv4 key means one device is
+        one row even though LiveStats is IP-keyed (see the task notes)."""
+        mac = (mac or "").lower()
+        for ip, m in self.stats.ip_to_mac().items():
+            if m == mac and ":" not in ip:
+                return ip
+        return None
+
+    def attribute_v6(self, pkt):
+        """Map an IPv6 packet to (device_key, remote_ip, is_upload).
+
+        Direction comes from the Ethernet MAC, not the IP (home IPv6 addresses
+        are globally routable, so address alone can't tell local from remote):
+        a frame from a device MAC is an upload; a frame from the router's MAC
+        is a download, attributed to whichever device owns the destination
+        address (learned from its own uploads). `device_key` is the device's
+        IPv4 address when known, else its IPv6 address. Returns (None, None,
+        None) when the packet can't be attributed.
+        """
+        if IPv6 is None or Ether not in pkt or IPv6 not in pkt:
+            return None, None, None
+        src_mac = (pkt[Ether].src or "").lower()
+        s6, d6 = pkt[IPv6].src, pkt[IPv6].dst
+        if src_mac not in _BAD_MACS and src_mac != self.our_mac and src_mac != self.gateway_mac:
+            # Upload: a device is sending. Remember which device owns this
+            # address so the matching downloads can be attributed later.
+            self.v6_owner[s6] = src_mac
+            return self._key_for_v6(s6, src_mac), d6, True
+        if src_mac == self.gateway_mac:
+            mac = self.v6_owner.get(d6)
+            if mac:
+                return self._key_for_v6(d6, mac), s6, False
+        return None, None, None
+
+    def _key_for_v6(self, addr: str, mac: str) -> str:
+        """LiveStats key for a device seen on IPv6: its IPv4 if known, else the
+        IPv6 address (which we then bind to the MAC so storage still merges it
+        into the one device row for that MAC)."""
+        ipv4 = self._mac_to_ipv4(mac)
+        if ipv4:
+            return ipv4
+        self.stats.learn_mac(addr, mac)
+        return addr
 
 
 AnalyzerFactory = Callable[[], Callable[[Any, CaptureContext], None]]
@@ -97,13 +165,37 @@ def clean_host(raw) -> Optional[str]:
 
 
 def is_lan(ip: str) -> bool:
+    if ":" in ip:
+        return is_lan6(ip)
     return (ip.startswith("192.168.") or ip.startswith("10.")
             or any(ip.startswith(f"172.{n}.") for n in range(16, 32)))
 
 
+def is_lan6(ip: str) -> bool:
+    """IPv6 counterpart of a private LAN address: link-local (fe80::/10) or
+    unique-local (fc00::/7). Global addresses are NOT 'LAN' — home devices get
+    globally routable IPv6, so direction there is decided by MAC, not address.
+    """
+    try:
+        a = ipaddress.IPv6Address(ip)
+    except ValueError:
+        return False
+    return a.is_link_local or (a.is_private and not a.is_loopback)
+
+
 def is_broadcast(ip: str) -> bool:
+    if ":" in ip:
+        return is_broadcast6(ip)
     try:
         a = ipaddress.IPv4Address(ip)
     except ValueError:
         return False
     return a.is_multicast or a == ipaddress.IPv4Address("255.255.255.255")
+
+
+def is_broadcast6(ip: str) -> bool:
+    """IPv6 multicast (ff00::/8) — the local chatter to skip, like IPv4's."""
+    try:
+        return ipaddress.IPv6Address(ip).is_multicast
+    except ValueError:
+        return False
