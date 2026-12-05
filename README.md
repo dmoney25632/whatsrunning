@@ -53,13 +53,42 @@ sudo whatsrunning spoof
 
 # 4. Reprint the summary any time
 whatsrunning report
+
+# Look up what any domain is (no root, uses the knowledge base)
+whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
 ```
+
+A summary looks like this:
+
+```
+192.168.1.21  [Samsung TV]  ac:5f:3e:11:22:33
+    traffic: 4.8MB up / 1.1GB down
+    activity: Video 49%, Tracking! 33%, Ads 18%
+    top destinations:
+          60x  ipv4.lax.nflxvideo.net           Netflix · video
+          40x  samsungacr.com                   Samsung · tracking !
+          22x  ads.samsungads.com               Samsung · ads
+```
+
+## Domain knowledge base
+
+The thing that makes the output readable is a curated dataset in
+[`whatsrunning/data/domains.json`](whatsrunning/data/domains.json) that maps
+domains to the company behind them and what the traffic is for (ads, tracking,
+telemetry, video, CDN, ...). Matching is most-specific-first, so
+`scribe.logs.roku.com` is labeled telemetry even though `roku.com` is a general
+service. Each category carries a privacy-impact risk; content-recognition
+tracking (like `samsungacr.com`, where a TV reports what you watch) is flagged.
+
+It's plain JSON — add entries and it immediately improves every report.
+`whatsrunning classify <domain>` queries it directly.
 
 Root is required for packet capture and ARP, the same as Wireshark/tcpdump.
 
 ## Status
 
-v0.1 — laptop-based monitoring (`detect`, `discover`, `spoof`, `report`).
+v0.2 — laptop-based monitoring (`detect`, `discover`, `spoof`, `report`,
+`classify`) plus a curated domain knowledge base that labels every connection.
 Data is stored locally in `~/.whatsrunning/data.db`.
 
 ### Known limits (honest ones)

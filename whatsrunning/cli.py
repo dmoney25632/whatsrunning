@@ -13,7 +13,7 @@ import argparse
 import os
 import sys
 
-from . import net, discover, report
+from . import net, discover, report, knowledge
 from .store import Store
 
 
@@ -107,6 +107,20 @@ def cmd_report(_args) -> None:
     print(report.summary(Store()))
 
 
+def cmd_classify(args) -> None:
+    for host in args.domains:
+        lab = knowledge.classify(host)
+        if lab.known:
+            meta = knowledge.category_meta(lab.category)
+            print(f"  {host}")
+            print(f"      company : {lab.company}")
+            print(f"      category: {lab.category} ({meta.get('desc','')})")
+            print(f"      risk    : {lab.risk}")
+            print(f"      matched : {lab.matched}")
+        else:
+            print(f"  {host}\n      unclassified")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="whatsrunning",
                                      description="See what devices on your own network are talking to.")
@@ -115,6 +129,8 @@ def main() -> None:
     sub.add_parser("discover", help="list devices on the network (ARP scan)")
     sub.add_parser("spoof", help="monitor this network (confirms with you first)")
     sub.add_parser("report", help="print the stored summary")
+    p_classify = sub.add_parser("classify", help="look up what a domain is (uses the knowledge base)")
+    p_classify.add_argument("domains", nargs="+", help="one or more hostnames")
 
     args = parser.parse_args()
     {
@@ -122,6 +138,7 @@ def main() -> None:
         "discover": cmd_discover,
         "spoof": cmd_spoof,
         "report": cmd_report,
+        "classify": cmd_classify,
     }[args.cmd](args)
 
 

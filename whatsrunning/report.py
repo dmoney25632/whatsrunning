@@ -1,9 +1,15 @@
-"""Plain-text summaries of what was captured, read back from SQLite."""
+"""Plain-text summaries of what was captured, read back from SQLite.
+
+Uses the knowledge base to label every site and to break each device's
+activity down by category (ads, tracking, video, ...).
+"""
 
 from __future__ import annotations
 
+from collections import Counter
+
 from .store import Store
-from . import vendors
+from . import vendors, knowledge
 
 
 def _human(n: float) -> str:
@@ -14,14 +20,27 @@ def _human(n: float) -> str:
     return f"{n:.1f}TB"
 
 
+def _names_for(db, table: str, ip: str) -> Counter:
+    col = "server_name" if table == "sni" else "qname"
+    rows = db.execute(
+        f"SELECT {col}, COUNT(*) FROM {table} WHERE client_ip=? GROUP BY {col}",
+        (ip,),
+    ).fetchall()
+    return Counter({name: c for name, c in rows})
+
+
+def _category_breakdown(names: Counter) -> list[tuple[str, int]]:
+    cats: Counter = Counter()
+    for name, count in names.items():
+        cats[knowledge.classify(name).category] += count
+    return cats.most_common()
+
+
 def summary(store: Store) -> str:
     db = store.db
     lines: list[str] = []
 
-    devices = db.execute(
-        "SELECT ip, mac, vendor FROM devices ORDER BY ip"
-    ).fetchall()
-    # Also include any client IPs seen in flows even if not in the device table.
+    devices = db.execute("SELECT ip, mac, vendor FROM devices ORDER BY ip").fetchall()
     flow_ips = {r[0] for r in db.execute("SELECT DISTINCT client_ip FROM flows")}
     known_ips = {d[0] for d in devices}
     for ip in sorted(flow_ips - known_ips):
@@ -30,9 +49,11 @@ def summary(store: Store) -> str:
     if not devices:
         return "No traffic captured yet."
 
-    lines.append("=" * 64)
+    lines.append("=" * 68)
     lines.append("whatsrunning — per-device summary")
-    lines.append("=" * 64)
+    lines.append("=" * 68)
+
+    overall_companies: Counter = Counter()
 
     for ip, mac, vendor in devices:
         label = vendor or vendors.lookup(mac) or "unknown device"
@@ -40,29 +61,51 @@ def summary(store: Store) -> str:
             "SELECT COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) "
             "FROM flows WHERE client_ip=?", (ip,)
         ).fetchone()
+
+        sni = _names_for(db, "sni", ip)
+        dns = _names_for(db, "dns", ip)
+        combined = sni + dns
+
         lines.append("")
         lines.append(f"{ip}  [{label}]  {mac}")
         lines.append(f"    traffic: {_human(up)} up / {_human(down)} down")
 
-        tops = db.execute(
-            "SELECT server_name, COUNT(*) c FROM sni WHERE client_ip=? "
-            "GROUP BY server_name ORDER BY c DESC LIMIT 8", (ip,)
-        ).fetchall()
-        if tops:
-            lines.append("    top sites (from TLS SNI):")
-            for name, c in tops:
-                lines.append(f"        {c:>4}x  {name}")
+        breakdown = _category_breakdown(combined)
+        total = sum(c for _, c in breakdown)
+        if total:
+            parts = []
+            for cat, c in breakdown:
+                meta = knowledge.category_meta(cat)
+                tag = meta.get("label", cat)
+                risk = meta.get("risk", "unknown")
+                mark = "!" if risk == "high" else ""
+                parts.append(f"{tag}{mark} {round(100*c/total)}%")
+            lines.append("    activity: " + ", ".join(parts))
 
-        dns_names = db.execute(
-            "SELECT qname, COUNT(*) c FROM dns WHERE client_ip=? "
-            "GROUP BY qname ORDER BY c DESC LIMIT 8", (ip,)
-        ).fetchall()
-        if dns_names:
-            lines.append("    top DNS lookups:")
-            for name, c in dns_names:
-                lines.append(f"        {c:>4}x  {name}")
+        # Top destinations across both HTTPS (SNI) and DNS lookups.
+        top = combined.most_common(8)
+        if top:
+            lines.append("    top destinations:")
+            for name, c in top:
+                lab = knowledge.classify(name)
+                if lab.known:
+                    note = f"{lab.company} · {lab.category}"
+                    if lab.risk == "high":
+                        note += " !"
+                    overall_companies[lab.company] += c
+                else:
+                    note = "unclassified"
+                lines.append(f"        {c:>4}x  {name:<32} {note}")
+
+    if overall_companies:
+        lines.append("")
+        lines.append("-" * 68)
+        lines.append("Most-contacted companies (all devices):")
+        for company, c in overall_companies.most_common(10):
+            lines.append(f"    {c:>5}x  {company}")
 
     lines.append("")
-    lines.append("=" * 64)
+    lines.append("=" * 68)
+    lines.append("'!' = high-privacy-impact category (tracking / content recognition).")
     lines.append("Note: contents stay encrypted. These are names and volumes only.")
     return "\n".join(lines)
