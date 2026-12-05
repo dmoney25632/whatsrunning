@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .store import Store
-from . import vendors, knowledge, geo
+from . import identity, vendors, knowledge, geo  # noqa: F401
 
 
 def _human(n: float) -> str:
@@ -54,7 +54,8 @@ def summary(store: Store, network_id: str | None = None) -> str:
     for ip in devices:
         meta = snap["devices"].get(ip, {})
         mac = meta.get("mac", "")
-        label = meta.get("name") or meta.get("vendor") or vendors.lookup(mac) or "unknown device"
+        who = identity.annotate(dict(meta), snap.get("facts", {}).get(ip))
+        label = who["name"]
         up = snap["bytes_up"].get(ip, 0)
         down = snap["bytes_down"].get(ip, 0)
 
@@ -62,6 +63,10 @@ def summary(store: Store, network_id: str | None = None) -> str:
 
         lines.append("")
         lines.append(f"{ip}  [{label}]  {mac}")
+        what = [x for x in (identity.kind_label(who["kind"]), who["os"], who["model"]) if x]
+        if what:
+            lines.append(f"    looks like: {' · '.join(what)}  "
+                         f"({identity.confidence_label(who['identity_confidence'])} confidence)")
         lines.append(f"    traffic: {_human(up)} up / {_human(down)} down")
 
         breakdown = _category_breakdown(combined)

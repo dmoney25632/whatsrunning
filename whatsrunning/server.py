@@ -160,6 +160,15 @@ API_ROUTES: Dict[str, Callable[[ApiContext, dict], object]] = {
     "/api/timeline": api_timeline,
 }
 
+# Writes. Each is `fn(ctx, body: dict) -> (status, JSON-able)`. Only reached
+# by same-origin requests from the dashboard (see _Handler._same_origin).
+from .devices import api_device_post  # noqa: E402
+
+API_POST_ROUTES: Dict[str, Callable[[ApiContext, dict], tuple]] = {
+    "/api/device": api_device_post,
+}
+_MAX_POST = 8192
+
 
 class _Handler(BaseHTTPRequestHandler):
     context: ApiContext = None   # type: ignore[assignment]  # set in make_server
@@ -207,6 +216,55 @@ class _Handler(BaseHTTPRequestHandler):
             if parts.path == "/api/stats":
                 body["devices"] = []
         self._send(200, "application/json", json.dumps(body, default=str).encode())
+
+    def _same_origin(self) -> bool:
+        """A write must come from the dashboard page itself.
+
+        Browsers send Sec-Fetch-Site and/or Origin on POST; a request from
+        another site (or one with neither header) is refused, so no web page
+        can change your device notes behind your back.
+        """
+        site = self.headers.get("Sec-Fetch-Site")
+        origin = self.headers.get("Origin")
+        if site is None and origin is None:
+            return False
+        if site is not None and site.strip().lower() != "same-origin":
+            return False
+        if origin is not None:
+            host = (self.headers.get("Host") or "").strip().lower()
+            if not host or origin.strip().lower() != f"http://{host}":
+                return False
+        return True
+
+    def do_POST(self) -> None:
+        if not self._host_ok() or not self._same_origin():
+            self._send(403, "text/plain", b"forbidden")
+            return
+        route = API_POST_ROUTES.get(urlsplit(self.path).path)
+        if route is None:
+            self._send(404, "text/plain", b"not found")
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._send(415, "text/plain", b"expected application/json")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > _MAX_POST:
+            self._send(413, "text/plain", b"too large")
+            return
+        try:
+            data = json.loads(self.rfile.read(length) or b"null")
+        except ValueError:
+            self._send(400, "application/json", b'{"error": "invalid JSON"}')
+            return
+        try:
+            status, body = route(self.context, data)
+        except Exception as e:  # noqa: BLE001
+            status, body = 500, {"error": str(e)}
+        self._send(status, "application/json", json.dumps(body, default=str).encode())
 
 
 def make_server(provider, host: str = "127.0.0.1", port: int = 7777) -> ThreadingHTTPServer:

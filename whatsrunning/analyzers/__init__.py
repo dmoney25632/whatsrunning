@@ -20,12 +20,24 @@ from .base import Analyzer, AnalyzerFactory, CaptureContext  # noqa: F401
 from .dns import DnsQueryAnalyzer, DnsResponseAnalyzer
 from .flows import FlowAnalyzer
 from .tls import TlsSniAnalyzer
+from .ja4 import Ja4Analyzer
+from .mdns import MdnsAnalyzer
+from .dhcp import DhcpAnalyzer
+from .ssdp import SsdpAnalyzer
+from .netbios import NetbiosAnalyzer
+from .identify import IdentityAnalyzer
 
 DEFAULT_ANALYZERS: list = [
     DnsQueryAnalyzer,
     DnsResponseAnalyzer,
     TlsSniAnalyzer,
+    Ja4Analyzer,          # reads the hello tls_sni just reassembled
     FlowAnalyzer,
+    MdnsAnalyzer,
+    DhcpAnalyzer,
+    SsdpAnalyzer,
+    NetbiosAnalyzer,
+    IdentityAnalyzer,     # periodically turns the facts above into kind / os
 ]
 
 

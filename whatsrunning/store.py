@@ -424,6 +424,94 @@ class Store:
             "SELECT key, value, source, ts FROM device_facts WHERE network_id=? AND mac=? "
             "ORDER BY key, ts DESC", (network_id, _norm_mac(mac)))]
 
+    def find_device(self, network_id: str | None, ref: str) -> str | None:
+        """The device key for a MAC (any case, ':' or '-'), a stored key
+        ("ip:<addr>"), or a current IP; None if no such device here."""
+        nid = self._nid(network_id)
+        ref = (ref or "").strip().lower()
+        if not nid or not ref:
+            return None
+        cand = ref.replace("-", ":") if len(ref) == 17 and ref.count("-") == 5 else ref
+        if self.db.execute("SELECT 1 FROM devices WHERE network_id=? AND mac=?",
+                           (nid, cand)).fetchone():
+            return cand
+        return self._mac_for_ip(nid, ref)
+
+    def device_labels(self, network_id: str) -> dict:
+        """{mac: {"user_label", "group", "trusted"}} for devices with any set."""
+        return {mac: {"user_label": ul or "", "group": g or "",
+                      "trusted": None if t is None else bool(t)}
+                for mac, ul, g, t in self.db.execute(
+                    "SELECT mac, user_label, grp, trusted FROM devices WHERE network_id=? AND "
+                    "(user_label IS NOT NULL OR grp IS NOT NULL OR trusted IS NOT NULL)",
+                    (network_id,))}
+
+    def _merge_placeholder(self, nid: str, ip: str, mac: str) -> None:
+        """Fold a device stored as "ip:<addr>" (MAC unknown then) into its
+        MAC row: counts and bytes are summed, the newer fact wins, the owner's
+        notes are kept, then the placeholder is removed. Caller commits."""
+        ph = f"ip:{ip}"
+        db = self.db
+        for table, col in (("dns", "qname"), ("sni", "server_name")):
+            db.execute(
+                f"""INSERT INTO {table} (network_id, mac, {col}, count, first_seen, last_seen)
+                    SELECT network_id, ?, {col}, count, first_seen, last_seen FROM {table}
+                    WHERE network_id=? AND mac=?
+                    ON CONFLICT(network_id, mac, {col}) DO UPDATE SET
+                      count = {table}.count + excluded.count,
+                      first_seen = MIN(COALESCE({table}.first_seen, excluded.first_seen),
+                                       COALESCE(excluded.first_seen, {table}.first_seen)),
+                      last_seen = MAX(COALESCE({table}.last_seen, 0),
+                                      COALESCE(excluded.last_seen, 0))""", (mac, nid, ph))
+        for rip, rport, proto, up, down, first, last in db.execute(
+                "SELECT remote_ip, remote_port, proto, bytes_up, bytes_down, first_seen, last_seen "
+                "FROM flows WHERE network_id=? AND mac=?", (nid, ph)).fetchall():
+            self._upsert_flow(nid, mac, rip, rport, proto, up or 0, down or 0, first, last)
+        db.execute(
+            """INSERT INTO traffic_buckets (network_id, mac, minute, bytes_up, bytes_down)
+               SELECT network_id, ?, minute, bytes_up, bytes_down FROM traffic_buckets
+               WHERE network_id=? AND mac=?
+               ON CONFLICT(network_id, mac, minute) DO UPDATE SET
+                 bytes_up = traffic_buckets.bytes_up + excluded.bytes_up,
+                 bytes_down = traffic_buckets.bytes_down + excluded.bytes_down""",
+            (mac, nid, ph))
+        db.execute(
+            "INSERT OR IGNORE INTO device_countries (network_id, mac, code, first_seen) "
+            "SELECT network_id, ?, code, first_seen FROM device_countries "
+            "WHERE network_id=? AND mac=?", (mac, nid, ph))
+        db.execute(
+            """INSERT INTO device_facts (network_id, mac, key, value, source, ts)
+               SELECT network_id, ?, key, value, source, ts FROM device_facts
+               WHERE network_id=? AND mac=?
+               ON CONFLICT(network_id, mac, key, source) DO UPDATE SET
+                 value = excluded.value, ts = excluded.ts
+               WHERE COALESCE(excluded.ts, 0) > COALESCE(device_facts.ts, 0)""",
+            (mac, nid, ph))
+        for table in ("dns", "sni", "flows", "traffic_buckets", "device_countries",
+                      "device_facts"):
+            db.execute(f"DELETE FROM {table} WHERE network_id=? AND mac=?", (nid, ph))
+        for table in ("alerts", "events"):
+            db.execute(f"UPDATE {table} SET mac=? WHERE network_id=? AND mac=?", (mac, nid, ph))
+        row = db.execute("SELECT ip, vendor, name, user_label, grp, trusted, first_seen, last_seen "
+                         "FROM devices WHERE network_id=? AND mac=?", (nid, ph)).fetchone()
+        if row is not None:
+            p_ip, vendor, name, ulabel, grp, trusted, first, last = row
+            db.execute(
+                "INSERT OR IGNORE INTO devices (network_id, mac, ip, first_seen, last_seen) "
+                "VALUES (?,?,?,?,?)", (nid, mac, p_ip or ip, first, last))
+            db.execute(
+                """UPDATE devices SET
+                     vendor = COALESCE(NULLIF(vendor, ''), ?),
+                     name = COALESCE(NULLIF(name, ''), ?),
+                     user_label = COALESCE(user_label, ?),
+                     grp = COALESCE(grp, ?),
+                     trusted = COALESCE(trusted, ?),
+                     first_seen = MIN(COALESCE(first_seen, ?), COALESCE(?, first_seen)),
+                     last_seen = MAX(COALESCE(last_seen, 0), COALESCE(?, 0))
+                   WHERE network_id=? AND mac=?""",
+                (vendor, name, ulabel, grp, trusted, first, first, last, nid, mac))
+            db.execute("DELETE FROM devices WHERE network_id=? AND mac=?", (nid, ph))
+
     def known_device_macs(self, network_id: str) -> set:
         return {r[0] for r in self.db.execute(
             "SELECT mac FROM devices WHERE network_id=?", (network_id,))}
@@ -517,7 +605,8 @@ class Store:
         IP-keyed data is mapped to device MACs via `ip_to_mac`, then the
         delta's own device table, then the IP's last-known device here,
         else "ip:<addr>". Also accepts a LiveStats.snapshot() (the keys it
-        lacks are skipped).
+        lacks are skipped). A device stored earlier as "ip:<addr>" whose MAC
+        is now known is merged into its MAC row first (_merge_placeholder).
         """
         nid = network_id or LEGACY
         now = delta.get("ts") or time.time()
@@ -536,8 +625,18 @@ class Store:
             return cache[ip]
 
         last_seen = delta.get("last_seen", {})
+        learned = dict(macs)
+        for item in list(delta.get("facts", [])) + list(delta.get("alerts", [])):
+            if _norm_mac(item.get("mac")) and item.get("ip"):
+                learned.setdefault(item["ip"], _norm_mac(item["mac"]))
         with self.db:
             self.touch_network(nid, ts=now)
+            # devices first stored as "ip:<addr>" whose MAC is now known
+            for (ph,) in self.db.execute(
+                    "SELECT mac FROM devices WHERE network_id=? AND mac LIKE 'ip:%'",
+                    (nid,)).fetchall():
+                if learned.get(ph[3:]):
+                    self._merge_placeholder(nid, ph[3:], learned[ph[3:]])
             for ip, meta in delta.get("devices", {}).items():
                 self.upsert_device(ip, key(ip), meta.get("vendor", ""), meta.get("name", ""),
                                    network_id=nid, ts=last_seen.get(ip) or now)
@@ -650,7 +749,9 @@ class Store:
         network_id None = the most recently seen network. Keys are each
         device's last-known IP (a device whose IP was since taken by a newer
         device is keyed by its MAC instead). Device meta adds "id" (the device
-        key used by the API), "user_label", "group", "trusted", "hostname".
+        key used by the API), "user_label", "group", "trusted", "hostname"
+        (reverse DNS), "ip", and from identity.annotate: "name" (the display
+        name), "kind", "os", "model", "identity_confidence".
         """
         nid = self._nid(network_id)
         if nid is None:
@@ -672,7 +773,8 @@ class Store:
             devices[k] = {"mac": "" if mac.startswith("ip:") else mac, "id": mac,
                           "vendor": vendor or "", "name": ulabel or name or "",
                           "hostname": name or "", "user_label": ulabel or "",
-                          "group": grp or "", "trusted": None if trusted is None else bool(trusted)}
+                          "group": grp or "", "trusted": None if trusted is None else bool(trusted),
+                          "ip": ip or ""}
             if last:
                 last_seen[k] = last
 
@@ -707,6 +809,9 @@ class Store:
                 "SELECT mac, key, value FROM device_facts WHERE network_id=? ORDER BY ts",
                 (nid,)):
             facts[k(mac)][fkey] = value          # newest wins
+        from .identity import annotate
+        for x, meta in devices.items():          # display name, kind / os / model
+            annotate(meta, facts.get(x))
         alerts = [
             {"ts": ts, "kind": kind, "ip": ip, "mac": mac, "name": name, "detail": detail,
              "severity": sev or _default_severity(kind)}
@@ -714,6 +819,8 @@ class Store:
                 "SELECT ts, kind, ip, mac, name, detail, severity FROM alerts "
                 "WHERE network_id=? ORDER BY ts DESC LIMIT 200", (nid,))
         ]
+        for a in alerts:                         # name devices as they're known now
+            a["name"] = devices.get(keys.get(a["mac"]), {}).get("name") or a["name"]
         started, packets = self.db.execute(
             "SELECT MIN(started), COALESCE(SUM(packets), 0) FROM sessions WHERE network_id=?",
             (nid,)).fetchone()

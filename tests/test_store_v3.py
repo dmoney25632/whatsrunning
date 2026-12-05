@@ -241,7 +241,9 @@ def test_labels_facts_and_dns_answers(tmp_path):
     assert dev["name"] == "Kitchen iPad" and dev["group"] == "kids" and dev["trusted"] is True
     assert snap["facts"]["192.168.1.21"]["hostname"] == "kitchen-ipad"
     store.set_device_label("n1", "aa:00:00:00:00:01", label="")       # clear
-    assert store.to_snapshot("n1")["devices"]["192.168.1.21"]["name"] == ""
+    cleared = store.to_snapshot("n1")["devices"]["192.168.1.21"]
+    # with no label, the display name falls back to what the device is called
+    assert cleared["user_label"] == "" and cleared["name"] == "kitchen-ipad"
     assert store.networks()[0]["label"] == "Home"
     store.close()
 

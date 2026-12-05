@@ -11,6 +11,7 @@ import time
 from collections import Counter
 
 from . import knowledge, geo
+from .identity import display_name
 from .report import _human
 
 _CLEAR = "\033[H\033[2J"   # cursor home + clear screen
@@ -27,8 +28,8 @@ def _elapsed(started: float) -> str:
     return f"{h:d}:{m:02d}:{s:02d}" if h else f"{m:d}:{s:02d}"
 
 
-def _device_name(meta: dict) -> str:
-    return meta.get("name") or meta.get("vendor") or "unknown device"
+def _device_name(meta: dict, facts: dict | None = None) -> str:
+    return display_name(meta, facts)
 
 
 def _breakdown(sni: dict, dns: dict) -> list[tuple[str, int]]:
@@ -68,7 +69,7 @@ def render(snap: dict, max_devices: int = 12) -> str:
 
     for ip in ranked[:max_devices]:
         meta = snap["devices"].get(ip, {})
-        name = _device_name(meta)
+        name = _device_name(meta, snap.get("facts", {}).get(ip))
         up = snap["bytes_up"].get(ip, 0)
         down = snap["bytes_down"].get(ip, 0)
         out.append(f"{_BOLD}{name}{_RESET}  {_DIM}{ip}{_RESET}  "
