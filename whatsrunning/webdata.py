@@ -58,6 +58,7 @@ def build_payload(snap: dict) -> dict:
             "name": meta.get("name") or meta.get("vendor") or "unknown device",
             "vendor": meta.get("vendor", ""),
             "mac": meta.get("mac", ""),
+            "id": meta.get("id") or meta.get("mac") or "",   # device key for /api/events, /api/timeline
             "bytes_up": up,
             "bytes_down": down,
             "bytes_total": up + down,

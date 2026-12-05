@@ -20,14 +20,6 @@ def _human(n: float) -> str:
     return f"{n:.1f}TB"
 
 
-def _names_for(db, table: str, ip: str) -> Counter:
-    col = "server_name" if table == "sni" else "qname"
-    rows = db.execute(
-        f"SELECT {col}, count FROM {table} WHERE client_ip=?", (ip,)
-    ).fetchall()
-    return Counter({name: c for name, c in rows})
-
-
 def _category_breakdown(names: Counter) -> list[tuple[str, int]]:
     cats: Counter = Counter()
     for name, count in names.items():
@@ -35,18 +27,21 @@ def _category_breakdown(names: Counter) -> list[tuple[str, int]]:
     return cats.most_common()
 
 
-def summary(store: Store) -> str:
-    db = store.db
+def _ip_sort(key: str):
+    parts = key.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        return (0, tuple(int(p) for p in parts), key)
+    return (1, (), key)
+
+
+def summary(store: Store, network_id: str | None = None) -> str:
+    """Per-device summary for one network (default: the most recent one)."""
+    snap = store.to_snapshot(network_id)
     lines: list[str] = []
 
-    devices = db.execute(
-        "SELECT ip, mac, vendor, name FROM devices ORDER BY ip"
-    ).fetchall()
-    flow_ips = {r[0] for r in db.execute("SELECT DISTINCT client_ip FROM flows")}
-    known_ips = {d[0] for d in devices}
-    for ip in sorted(flow_ips - known_ips):
-        devices.append((ip, "", "", ""))
-
+    keys = set(snap["devices"]) | set(snap["bytes_up"]) | set(snap["bytes_down"]) \
+        | set(snap["sni"]) | set(snap["dns"])
+    devices = sorted(keys, key=_ip_sort)
     if not devices:
         return "No traffic captured yet."
 
@@ -56,16 +51,14 @@ def summary(store: Store) -> str:
 
     overall_companies: Counter = Counter()
 
-    for ip, mac, vendor, name in devices:
-        label = name or vendor or vendors.lookup(mac) or "unknown device"
-        up, down = db.execute(
-            "SELECT COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) "
-            "FROM flows WHERE client_ip=?", (ip,)
-        ).fetchone()
+    for ip in devices:
+        meta = snap["devices"].get(ip, {})
+        mac = meta.get("mac", "")
+        label = meta.get("name") or meta.get("vendor") or vendors.lookup(mac) or "unknown device"
+        up = snap["bytes_up"].get(ip, 0)
+        down = snap["bytes_down"].get(ip, 0)
 
-        sni = _names_for(db, "sni", ip)
-        dns = _names_for(db, "dns", ip)
-        combined = sni + dns
+        combined = Counter(snap["sni"].get(ip, {})) + Counter(snap["dns"].get(ip, {}))
 
         lines.append("")
         lines.append(f"{ip}  [{label}]  {mac}")
@@ -76,9 +69,9 @@ def summary(store: Store) -> str:
         if total:
             parts = []
             for cat, c in breakdown:
-                meta = knowledge.category_meta(cat)
-                tag = meta.get("label", cat)
-                risk = meta.get("risk", "unknown")
+                cmeta = knowledge.category_meta(cat)
+                tag = cmeta.get("label", cat)
+                risk = cmeta.get("risk", "unknown")
                 mark = "!" if risk == "high" else ""
                 parts.append(f"{tag}{mark} {round(100*c/total)}%")
             lines.append("    activity: " + ", ".join(parts))
@@ -98,14 +91,12 @@ def summary(store: Store) -> str:
                     note = "unclassified"
                 lines.append(f"        {c:>4}x  {name:<32} {note}")
 
-        codes = [r[0] for r in db.execute(
-            "SELECT code FROM device_countries WHERE ip=? ORDER BY code", (ip,))]
+        codes = snap["device_countries"].get(ip, [])
         if codes:
             names = ", ".join(geo.country_name(c) for c in codes)
             lines.append(f"    countries: {names}")
 
-    alert_rows = db.execute(
-        "SELECT kind, name, detail FROM alerts ORDER BY ts DESC LIMIT 20").fetchall()
+    alert_rows = [(a["kind"], a["name"], a["detail"]) for a in snap["alerts"][:20]]
     if alert_rows:
         lines.append("")
         lines.append("-" * 68)

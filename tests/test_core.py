@@ -61,10 +61,8 @@ def test_store_roundtrip(tmp_path: Path):
     store.add_flow_bytes("192.168.1.50", "9.9.9.9", 443, "tcp", up=50, down=1000)
     store.commit()
 
-    up, down = store.db.execute(
-        "SELECT bytes_up, bytes_down FROM flows WHERE client_ip='192.168.1.50'"
-    ).fetchone()
-    assert (up, down) == (150, 3000)  # byte counts accumulate per flow
+    flows = store.to_snapshot()["flows"]["192.168.1.50"]
+    assert flows[("9.9.9.9", 443, "tcp")] == [150, 3000]  # byte counts accumulate per flow
 
     out = summary(store)
     assert "192.168.1.50" in out
@@ -79,8 +77,6 @@ def test_store_counts_accumulate(tmp_path: Path):
     store.add_sni("10.0.0.5", "googlevideo.com")
     store.add_sni("10.0.0.5", "googlevideo.com", count=4)
     store.commit()
-    c = store.db.execute(
-        "SELECT count FROM sni WHERE client_ip='10.0.0.5'"
-    ).fetchone()[0]
+    c = store.to_snapshot()["sni"]["10.0.0.5"]["googlevideo.com"]
     assert c == 5
     store.close()
