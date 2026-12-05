@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import knowledge
+from . import knowledge, geo
 from .report import _human
 
 _CLEAR = "\033[H\033[2J"   # cursor home + clear screen
@@ -46,6 +46,19 @@ def render(snap: dict, max_devices: int = 12) -> str:
                f"{snap['packets']:,} packets  ·  "
                f"{len(snap['devices'])} devices")
     out.append(f"{_DIM}Ctrl-C to stop, restore the network, and print the full report.{_RESET}")
+
+    recent = list(reversed(snap.get("alerts", [])))[:5]
+    if recent:
+        out.append("")
+        out.append(f"{_BOLD}Alerts{_RESET}")
+        for a in recent:
+            if a["kind"] == "new_country":
+                out.append(f"  {_RED}!{_RESET} {a['name']} reached a new country: "
+                           f"{geo.country_name(a['detail'])}")
+            elif a["kind"] == "new_device":
+                out.append(f"  {_RED}+{_RESET} {a['name']} {a['detail']}")
+            else:
+                out.append(f"  - {a['name']}: {a['detail']}")
     out.append("")
 
     ips = set(snap["devices"]) | set(snap["bytes_up"]) | set(snap["bytes_down"])
@@ -80,6 +93,10 @@ def render(snap: dict, max_devices: int = 12) -> str:
             note = f"{lab.company} · {lab.category}" if lab.known else ""
             flag = f" {_RED}!{_RESET}" if lab.risk == "high" else ""
             out.append(f"   {_DIM}{c:>4}x{_RESET} {dest:<34}{_DIM}{note}{_RESET}{flag}")
+        codes = snap.get("device_countries", {}).get(ip, [])
+        if codes:
+            names = ", ".join(geo.country_name(c) for c in codes)
+            out.append(f"   {_DIM}countries:{_RESET} {names}")
         out.append("")
 
     if len(ranked) > max_devices:

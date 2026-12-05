@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 
 from .store import Store
-from . import vendors, knowledge
+from . import vendors, knowledge, geo
 
 
 def _human(n: float) -> str:
@@ -97,6 +97,26 @@ def summary(store: Store) -> str:
                 else:
                     note = "unclassified"
                 lines.append(f"        {c:>4}x  {name:<32} {note}")
+
+        codes = [r[0] for r in db.execute(
+            "SELECT code FROM device_countries WHERE ip=? ORDER BY code", (ip,))]
+        if codes:
+            names = ", ".join(geo.country_name(c) for c in codes)
+            lines.append(f"    countries: {names}")
+
+    alert_rows = db.execute(
+        "SELECT kind, name, detail FROM alerts ORDER BY ts DESC LIMIT 20").fetchall()
+    if alert_rows:
+        lines.append("")
+        lines.append("-" * 68)
+        lines.append("Alerts:")
+        for kind, name, detail in alert_rows:
+            if kind == "new_country":
+                lines.append(f"    ! {name} reached a new country: {geo.country_name(detail)}")
+            elif kind == "new_device":
+                lines.append(f"    + {name} {detail}")
+            else:
+                lines.append(f"    - {name}: {detail}")
 
     if overall_companies:
         lines.append("")

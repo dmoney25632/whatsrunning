@@ -87,6 +87,18 @@ def cmd_spoof(args) -> None:
 
     stats = LiveStats()
     stats.set_devices(devices)
+
+    # GeoIP + alert baseline (history from prior sessions).
+    from . import geo
+    gdb = geo.GeoDB.load()
+    base = Store()
+    stats.configure(geo=(gdb.country_code if gdb else None),
+                    baseline_devices=base.known_device_ips(),
+                    known_countries=base.known_countries())
+    base.close()
+    if gdb is None:
+        print("  (no GeoIP data yet — run `whatsrunning geoip-update` for country info)")
+
     processor = PacketProcessor(stats)
     mon = Monitor(info.interface, info.gateway_ip, targets, processor,
                   our_mac=our_mac, gateway_mac=gateway_mac)
@@ -138,6 +150,19 @@ def cmd_ui(args) -> None:
     server.serve_blocking(provider, args.host, args.port)
 
 
+def cmd_geoip_update(_args) -> None:
+    from . import geo
+    print("\n  Downloading the GeoIP country database (DB-IP lite, free, CC-BY)...")
+    try:
+        path = geo.update()
+    except Exception as e:  # noqa: BLE001
+        sys.exit(f"  Failed: {e}")
+    gdb = geo.GeoDB.load()
+    count = f"{len(gdb.starts):,}" if gdb else "0"
+    print(f"  Saved to {path}")
+    print(f"  Loaded {count} IPv4 ranges. Country info is now on in spoof/ui/report.")
+
+
 def cmd_classify(args) -> None:
     for host in args.domains:
         lab = knowledge.classify(host)
@@ -166,6 +191,7 @@ def main() -> None:
     p_ui = sub.add_parser("ui", help="open the web dashboard for stored data (no root)")
     p_ui.add_argument("--host", default="127.0.0.1", help="bind host (default localhost)")
     p_ui.add_argument("--port", type=int, default=7777, help="port (default 7777)")
+    sub.add_parser("geoip-update", help="download the free GeoIP country database")
     p_classify = sub.add_parser("classify", help="look up what a domain is (uses the knowledge base)")
     p_classify.add_argument("domains", nargs="+", help="one or more hostnames")
 
@@ -176,6 +202,7 @@ def main() -> None:
         "spoof": cmd_spoof,
         "report": cmd_report,
         "ui": cmd_ui,
+        "geoip-update": cmd_geoip_update,
         "classify": cmd_classify,
     }[args.cmd](args)
 

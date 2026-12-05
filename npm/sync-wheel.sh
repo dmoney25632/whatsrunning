@@ -6,8 +6,13 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 
-echo "Building wheel from $root ..."
-( cd "$root" && python3 -m build --wheel )
+# Prefer the repo's venv (which has `build`); fall back to python3.
+py="$root/.venv/bin/python"
+[ -x "$py" ] || py="python3"
+"$py" -m build --version >/dev/null 2>&1 || "$py" -m pip install -q build
+
+echo "Building wheel from $root using $py ..."
+( cd "$root" && rm -rf dist && "$py" -m build --wheel )
 
 rm -f "$here/vendor/"*.whl
 mkdir -p "$here/vendor"

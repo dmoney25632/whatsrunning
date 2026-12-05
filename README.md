@@ -69,6 +69,9 @@ sudo whatsrunning spoof
 # 4. Reprint the summary any time
 whatsrunning report
 
+# One-time: download the free GeoIP database for country info + alerts
+whatsrunning geoip-update
+
 # Web dashboard for stored data (no root) — then open http://127.0.0.1:7777
 whatsrunning ui
 
@@ -104,6 +107,22 @@ Roku  192.168.1.33  ↑781KB ↓42.9MB
 (Device names come from the router's reverse-DNS; where it gives none, the
 device's maker is shown instead. High-privacy categories are flagged in red.)
 
+## Countries & alerts
+
+Run `whatsrunning geoip-update` once to download a free IP-to-country database
+(DB-IP Lite, CC-BY, no API key — stored in `~/.whatsrunning/`). After that,
+each device shows the **countries** it talks to, and whatsrunning raises
+**alerts** in the terminal and the dashboard:
+
+- **a new device joined the network** while you were monitoring, and
+- **a device reached a country it hasn't reached before** — e.g. "nursery-cam
+  reached a new country: China" — judged against that device's history from
+  earlier sessions.
+
+Alerts and per-device countries are stored, so the history builds up over time.
+Without the GeoIP database everything else still works; country info is just
+omitted.
+
 ## Web dashboard
 
 `whatsrunning ui` serves a local dashboard (devices sorted by traffic, a
@@ -130,10 +149,11 @@ Root is required for packet capture and ARP, the same as Wireshark/tcpdump.
 
 ## Status
 
-v0.3 — laptop-based monitoring with a live terminal view (`detect`, `discover`,
-`spoof`, `report`, `classify`), a thread-safe in-memory aggregator, and a
-curated domain knowledge base that labels every connection. Data is stored
-locally in `~/.whatsrunning/data.db`.
+v0.5 — laptop-based monitoring with a live terminal view and a local web
+dashboard (`detect`, `discover`, `spoof`, `report`, `ui`, `geoip-update`,
+`classify`), a curated domain knowledge base, per-device countries, and alerts
+for new devices and new destination countries. Data is stored locally in
+`~/.whatsrunning/data.db`.
 
 ### Known limits (honest ones)
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import knowledge
+from . import knowledge, geo
 
 
 def build_payload(snap: dict) -> dict:
@@ -50,6 +50,9 @@ def build_payload(snap: dict) -> dict:
             "known": lab.known,
         } for c, name, lab in classified[:10]]
 
+        codes = snap.get("device_countries", {}).get(ip, [])
+        countries = [{"code": c, "name": geo.country_name(c)} for c in codes]
+
         devices.append({
             "ip": ip,
             "name": meta.get("name") or meta.get("vendor") or "unknown device",
@@ -60,13 +63,24 @@ def build_payload(snap: dict) -> dict:
             "bytes_total": up + down,
             "breakdown": breakdown,
             "top": top,
+            "countries": countries,
         })
 
     devices.sort(key=lambda d: d["bytes_total"], reverse=True)
+
+    alerts = []
+    for a in sorted(snap.get("alerts", []), key=lambda x: x.get("ts", 0), reverse=True)[:50]:
+        if a.get("kind") == "new_country":
+            text = f"reached a new country: {geo.country_name(a.get('detail'))}"
+        else:
+            text = a.get("detail", "")
+        alerts.append({**a, "text": text})
+
     return {
         "generated": time.time(),
         "started": snap.get("started"),
         "packets": snap.get("packets", 0),
         "device_count": len(devices),
         "devices": devices,
+        "alerts": alerts,
     }

@@ -47,7 +47,23 @@ CREATE TABLE IF NOT EXISTS flows (
     last_seen REAL,
     PRIMARY KEY (client_ip, remote_ip, remote_port, proto)
 );
+CREATE TABLE IF NOT EXISTS device_countries (
+    ip TEXT,
+    code TEXT,
+    first_seen REAL,
+    PRIMARY KEY (ip, code)
+);
+CREATE TABLE IF NOT EXISTS alerts (
+    ts REAL,
+    kind TEXT,
+    ip TEXT,
+    name TEXT,
+    detail TEXT
+);
 """
+
+
+SCHEMA_VERSION = 2  # bump when the stored shape changes incompatibly
 
 
 class Store:
@@ -55,7 +71,26 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
+        self._migrate()
         self.db.commit()
+
+    def _migrate(self) -> None:
+        """Upgrade a database created by an older version.
+
+        Pre-0.3 used an incompatible devices/sni/dns shape (devices keyed by
+        MAC, no name column; sni/dns without count + primary key). Those tables
+        pre-date aggregation and can't be adapted in place, so they're rebuilt.
+        Captured metadata is re-gathered on the next run; nothing precious is
+        lost. flows/device_countries/alerts are forward-compatible and kept.
+        """
+        if self.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            return
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(devices)")]
+        if cols and "name" not in cols:   # legacy, incompatible layout
+            for t in ("devices", "sni", "dns"):
+                self.db.execute(f"DROP TABLE IF EXISTS {t}")
+            self.db.executescript(SCHEMA)
+        self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def upsert_device(self, ip: str, mac: str, vendor: str, name: str = "") -> None:
         now = time.time()
@@ -97,6 +132,27 @@ class Store:
             (client_ip, remote_ip, remote_port, proto, up, down, now, now),
         )
 
+    def add_country(self, ip: str, code: str) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO device_countries (ip, code, first_seen) VALUES (?,?,?)",
+            (ip, code, time.time()),
+        )
+
+    def add_alert(self, ts: float, kind: str, ip: str, name: str, detail: str) -> None:
+        self.db.execute(
+            "INSERT INTO alerts (ts, kind, ip, name, detail) VALUES (?,?,?,?,?)",
+            (ts, kind, ip, name, detail),
+        )
+
+    def known_device_ips(self) -> set:
+        return {r[0] for r in self.db.execute("SELECT ip FROM devices")}
+
+    def known_countries(self) -> dict:
+        out: dict = {}
+        for ip, code in self.db.execute("SELECT ip, code FROM device_countries"):
+            out.setdefault(ip, set()).add(code)
+        return out
+
     def persist_snapshot(self, snap: dict) -> None:
         """Write a whole LiveStats snapshot (see stats.py) in one transaction."""
         for ip, meta in snap["devices"].items():
@@ -111,6 +167,11 @@ class Store:
         for ip, remotes in snap["flows"].items():
             for (rip, rport, proto), (up, down) in remotes.items():
                 self.add_flow_bytes(ip, rip, rport, proto, up, down)
+        for ip, codes in snap.get("device_countries", {}).items():
+            for code in codes:
+                self.add_country(ip, code)
+        for a in snap.get("alerts", []):
+            self.add_alert(a["ts"], a["kind"], a["ip"], a["name"], a["detail"])
         self.commit()
 
     def to_snapshot(self) -> dict:
@@ -133,6 +194,14 @@ class Store:
         dns: dict = defaultdict(dict)
         for ip, name, c in self.db.execute("SELECT client_ip, qname, count FROM dns"):
             dns[ip][name] = c
+        countries: dict = defaultdict(list)
+        for ip, code in self.db.execute("SELECT ip, code FROM device_countries"):
+            countries[ip].append(code)
+        alerts = [
+            {"ts": ts, "kind": kind, "ip": ip, "name": name, "detail": detail}
+            for ts, kind, ip, name, detail in self.db.execute(
+                "SELECT ts, kind, ip, name, detail FROM alerts ORDER BY ts DESC LIMIT 200")
+        ]
         return {
             "started": None, "packets": 0,
             "devices": devices,
@@ -141,6 +210,8 @@ class Store:
             "dns": {k: dict(v) for k, v in dns.items()},
             "flows": {k: dict(v) for k, v in flows.items()},
             "last_seen": {},
+            "device_countries": {k: sorted(v) for k, v in countries.items()},
+            "alerts": alerts,
         }
 
     def commit(self) -> None:
