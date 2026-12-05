@@ -28,6 +28,7 @@ from typing import Callable, Dict
 from urllib.parse import parse_qs, urlsplit
 
 from .webdata import build_payload
+from . import insights_api
 
 try:
     from importlib.resources import files as _files
@@ -158,6 +159,7 @@ API_ROUTES: Dict[str, Callable[[ApiContext, dict], object]] = {
     "/api/networks": api_networks,
     "/api/events": api_events,
     "/api/timeline": api_timeline,
+    **insights_api.ROUTES,      # /api/apps, /api/companies, /api/privacy, /api/digest
 }
 
 
