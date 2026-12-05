@@ -1,0 +1,39 @@
+{
+  "name": "whatsrunning",
+  "version": "0.4.0",
+  "description": "See what every device on your own home network is talking to. (npm launcher for the Python engine.)",
+  "bin": {
+    "whatsrunning": "bin/whatsrunning.js"
+  },
+  "files": [
+    "bin/",
+    "vendor/",
+    "README.md"
+  ],
+  "keywords": [
+    "network",
+    "monitoring",
+    "privacy",
+    "dns",
+    "security",
+    "home-network",
+    "packets"
+  ],
+  "homepage": "https://github.com/dmoney25632/whatsrunning",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dmoney25632/whatsrunning.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dmoney25632/whatsrunning/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=14"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "preferGlobal": true
+}

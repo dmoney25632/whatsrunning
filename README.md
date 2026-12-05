@@ -164,18 +164,36 @@ One-time PyPI setup: create the `whatsrunning` project (or let the first upload
 create it), then add a trusted publisher pointing at this repo's
 `release.yml` workflow and the `pypi` environment (see `.github/workflows/release.yml`).
 
-**Manual:**
+**Manual (PyPI):**
 
 ```bash
 python -m build
 twine upload dist/*
 ```
 
-## Why Python, not npm
+**npm launcher.** The npm package bundles the engine wheel, so refresh it
+whenever the Python version changes, then publish:
 
-Packet capture and ARP need raw sockets and `libpcap`, which Python (via scapy)
-handles cleanly and Node does not without fragile native add-ons. So the engine
-is Python and installs from source today; `pipx install .` gives you a clean
-`whatsrunning` on your PATH. A thin `npx whatsrunning` wrapper that shells out
-to the Python engine is possible later, but it would still require Python — so
-the honest distribution path is PyPI/pipx, not npm.
+```bash
+npm/sync-wheel.sh         # rebuild the wheel and copy it into npm/vendor/
+cd npm && npm publish      # requires `npm login` first
+```
+
+Keep `npm/package.json` version in step with `pyproject.toml`.
+
+## Run it with npm / npx
+
+Prefer npm? There's a launcher package so you can run:
+
+```bash
+npx whatsrunning detect
+sudo npx whatsrunning spoof
+```
+
+The engine itself is **Python** — packet capture needs raw sockets and
+`libpcap`, which Node can't do cleanly. So the npm package (in [`npm/`](npm/))
+is a thin launcher: on first run it finds Python 3, creates a private
+virtualenv under `~/.cache/whatsrunning`, installs the bundled engine wheel, and
+from then on just runs it. You still need **Python 3.9+** on your PATH and
+**macOS/Linux**. Both distribution paths — PyPI/pipx and npm — wrap the same
+Python engine.
