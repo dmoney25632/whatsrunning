@@ -33,14 +33,19 @@ the router.
 
 ## Install
 
-Once published to PyPI, install it by name with [pipx](https://pipx.pypa.io)
-(puts `whatsrunning` on your PATH so `sudo whatsrunning` works):
+The easiest way is **npm** — no Python packaging to deal with:
 
 ```bash
-pipx install whatsrunning
+npx whatsrunning detect
 ```
 
-From a local checkout (works today, before the first PyPI release):
+On first run the launcher sets itself up (see
+[Run it with npm / npx](#run-it-with-npm--npx) below). You still need
+**Python 3.9+** on your PATH and **macOS/Linux**.
+
+Or install the Python engine straight from a checkout with
+[pipx](https://pipx.pypa.io) (puts `whatsrunning` on your PATH so
+`sudo whatsrunning` works):
 
 ```bash
 pipx install .
@@ -169,34 +174,12 @@ for new devices and new destination countries. Data is stored locally in
 
 ## Publishing a release
 
-The package is configured for PyPI (`pyproject.toml` has the metadata, the
-dataset is bundled, and `twine check` passes). Two ways to publish:
-
-**Automated (recommended).** Push a version tag and GitHub Actions builds and
-publishes via PyPI Trusted Publishing — no stored token:
+Distribution is via **npm**. The npm package bundles the engine wheel, so
+refresh it whenever the Python changes, then publish:
 
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
-```
-
-One-time PyPI setup: create the `whatsrunning` project (or let the first upload
-create it), then add a trusted publisher pointing at this repo's
-`release.yml` workflow and the `pypi` environment (see `.github/workflows/release.yml`).
-
-**Manual (PyPI):**
-
-```bash
-python -m build
-twine upload dist/*
-```
-
-**npm launcher.** The npm package bundles the engine wheel, so refresh it
-whenever the Python version changes, then publish:
-
-```bash
-npm/sync-wheel.sh         # rebuild the wheel and copy it into npm/vendor/
-cd npm && npm publish      # requires `npm login` first
+npm/sync-wheel.sh          # rebuild the wheel and copy it into npm/vendor/
+cd npm && npm publish       # requires `npm login` first
 ```
 
 Keep `npm/package.json` version in step with `pyproject.toml`.
@@ -215,5 +198,5 @@ The engine itself is **Python** — packet capture needs raw sockets and
 is a thin launcher: on first run it finds Python 3, creates a private
 virtualenv under `~/.cache/whatsrunning`, installs the bundled engine wheel, and
 from then on just runs it. You still need **Python 3.9+** on your PATH and
-**macOS/Linux**. Both distribution paths — PyPI/pipx and npm — wrap the same
-Python engine.
+**macOS/Linux**. npm and a from-source `pipx install .` wrap the same Python
+engine.
