@@ -136,6 +136,14 @@ def device_names(store, network_id: str) -> dict:
     return out
 
 
+def display_names(store, network_id: str) -> dict:
+    """{device key: the display name used everywhere (identity.display_name)}.
+
+    Used by the dashboard API; the CLI and `ask` keep device_names()."""
+    snap = store.to_snapshot(network_id)
+    return {meta.get("id") or k: meta.get("name") or k for k, meta in snap["devices"].items()}
+
+
 def name_for(names: dict, mac: str) -> str:
     return names.get(mac) or (mac[3:] if mac.startswith("ip:") else mac)
 
@@ -221,8 +229,10 @@ def attribute_minutes(touches, buckets: dict, gap: int = GAP_MINUTES,
 
 
 def app_usage(store, network_id: str | None = None, mac: str | None = None,
-              days: float = 7, now: float | None = None) -> dict:
-    """Estimated active time per app, per device, per local day."""
+              days: float = 7, now: float | None = None, names: dict | None = None) -> dict:
+    """Estimated active time per app, per device, per local day.
+
+    `names` ({device key: name}) overrides device_names() for the "name" fields."""
     nid = resolve_network(store, network_id)
     until = now or time.time()
     since = until - days * 86400
@@ -238,7 +248,7 @@ def app_usage(store, network_id: str | None = None, mac: str | None = None,
         if app:
             touches[m].append((int(ts // 60), app))
     buckets = load_buckets(store, nid, since, until, mac) if touches else {}
-    names = device_names(store, nid)
+    names = names if names is not None else device_names(store, nid)
     for m in sorted(touches):
         per_app = attribute_minutes(touches[m], buckets.get(m, {}))
         apps = []
@@ -306,7 +316,7 @@ def contact_counts(store, network_id: str, since: float | None = None,
 
 
 def companies(store, network_id: str | None = None, days: float | None = None,
-              now: float | None = None) -> dict:
+              now: float | None = None, names: dict | None = None) -> dict:
     """Who gets data from the house: per company, across all devices."""
     nid = resolve_network(store, network_id)
     until = now or time.time()
@@ -315,7 +325,7 @@ def companies(store, network_id: str | None = None, days: float | None = None,
               "unattributed_bytes": 0, "total_bytes": 0}
     if nid is None:
         return result
-    names = device_names(store, nid)
+    names = names if names is not None else device_names(store, nid)
     agg: dict = {}
 
     def entry(company):
@@ -430,7 +440,7 @@ def score_device(hosts: Counter) -> dict:
 
 
 def privacy(store, network_id: str | None = None, days: float | None = None,
-            now: float | None = None) -> dict:
+            now: float | None = None, names: dict | None = None) -> dict:
     """Per-device privacy scores with the reasoning behind each."""
     nid = resolve_network(store, network_id)
     until = now or time.time()
@@ -438,7 +448,7 @@ def privacy(store, network_id: str | None = None, days: float | None = None,
     result = {"network_id": nid, "days": days, "formula": PRIVACY_FORMULA, "devices": []}
     if nid is None:
         return result
-    names = device_names(store, nid)
+    names = names if names is not None else device_names(store, nid)
     counts = contact_counts(store, nid, since, until if since else None)
     for mac, hosts in counts.items():
         row = score_device(hosts)
