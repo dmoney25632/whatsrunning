@@ -26,13 +26,15 @@ def run(args) -> None:
                  "  To see what would be sent without a key:  whatsrunning ask --show-context ...")
     store = Store()
     try:
-        context = ask.build_context(store, args.network, days=args.days)
+        context = ask.build_context(store, args.network, days=args.days,
+                                    include_network_name=args.include_network_name)
     finally:
         store.close()
     body = ask.build_request(question, context, args.model)
 
     print("  This is exactly what will be sent to Anthropic's Claude API:\n")
-    print(ask.preview(body))
+    summary = dict(context, network_name_included=args.include_network_name)
+    print(ask.preview(body, summary))
     print()
     if args.show_context:
         print("  (--show-context: nothing was sent.)")
@@ -65,5 +67,8 @@ def register(subparsers) -> None:
                         f"{ask.DEEP_MODEL} for deeper questions)")
     p.add_argument("--show-context", action="store_true",
                    help="only print what would be sent; send nothing")
+    p.add_argument("--include-network-name", action="store_true",
+                   help="send your network's own label (often the Wi-Fi name) instead of "
+                        "a generic \"Home 1\"")
     p.add_argument("--yes", "-y", action="store_true", help="send without asking to confirm")
     p.set_defaults(func=run)

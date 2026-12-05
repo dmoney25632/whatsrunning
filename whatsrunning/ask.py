@@ -3,10 +3,12 @@
 This is the one feature that sends anything off your machine, so it is built
 to send as little as possible and to show you exactly what that is:
 
-  * Only an AGGREGATED summary is sent: device display names, makers,
-    categories, top domains with counts, estimated app minutes, byte totals
-    and hourly byte buckets, alerts as text. Never packets, pcap data, MAC or
-    IP addresses.
+  * Only an AGGREGATED summary is sent: your timezone and the period covered,
+    a generic network name ("Home 1" -- your own label / Wi-Fi name only with
+    --include-network-name), device display names, makers and your device
+    groups, categories, top domains with counts, estimated app minutes, byte
+    totals and hourly byte buckets, countries contacted, alerts as text and
+    the names of new devices. Never packets, pcap data, MAC or IP addresses.
   * The full request text is printed before sending, and nothing is sent
     without your confirmation (or --yes). --show-context prints it and stops.
   * The API key comes only from the ANTHROPIC_API_KEY environment variable.
@@ -82,9 +84,20 @@ def _safe_name(name: str, vendor: str, n: int) -> str:
     return name
 
 
+def _generic_network_name(store, nid: str) -> str:
+    """'Home N' by the order networks were first seen (no label, no SSID)."""
+    ids = [r[0] for r in store.db.execute(
+        "SELECT id FROM networks ORDER BY COALESCE(first_seen, 0), id")]
+    return f"Home {ids.index(nid) + 1 if nid in ids else 1}"
+
+
 def build_context(store, network_id: str | None = None, days: float = 2,
-                  now: float | None = None) -> dict:
-    """The aggregated summary that `ask` sends. No packets, no MAC/IP addresses."""
+                  now: float | None = None, include_network_name: bool = False) -> dict:
+    """The aggregated summary that `ask` sends. No packets, no MAC/IP addresses.
+
+    The network's own label (often the Wi-Fi name) is sent only with
+    include_network_name; otherwise it is called "Home 1" (2, 3... for others).
+    """
     nid = insights.resolve_network(store, network_id)
     until = now or time.time()
     since = until - days * 86400
@@ -98,8 +111,11 @@ def build_context(store, network_id: str | None = None, days: float = 2,
     if nid is None:
         ctx["note"] = "no data recorded yet"
         return ctx
-    label = store.db.execute("SELECT label FROM networks WHERE id=?", (nid,)).fetchone()
-    ctx["network"] = (label[0] if label and label[0] else "home network")
+    if include_network_name:
+        label = store.db.execute("SELECT label FROM networks WHERE id=?", (nid,)).fetchone()
+        ctx["network"] = (label[0] if label and label[0] else "home network")
+    else:
+        ctx["network"] = _generic_network_name(store, nid)
 
     meta = {mac: (vendor or "", grp or "") for mac, vendor, grp in store.db.execute(
         "SELECT mac, vendor, grp FROM devices WHERE network_id=?", (nid,))}
@@ -243,11 +259,37 @@ def send(body: dict, api_key: str, timeout: float = TIMEOUT_S) -> str:
     return text
 
 
-def preview(body: dict) -> str:
-    """Human-readable dump of exactly what will be sent (minus the key header)."""
+def sent_summary(context: dict) -> list:
+    """Plain-English list of every kind of information in `context`."""
+    devs = context.get("devices") or []
+    groups = sorted({d.get("group") for d in devs if d.get("group")})
+    return [
+        f"network name: {context.get('network', '(none)')!r}"
+        + ("" if context.get("network_name_included")
+           else " (generic; --include-network-name sends your own label / Wi-Fi name)"),
+        f"your timezone ({context.get('timezone', '')}), when this was generated and the "
+        "period covered",
+        f"{len(devs)} device(s): display names, makers"
+        + (f", your device groups ({', '.join(groups)})" if groups else ", device groups")
+        + ", bytes up/down, bytes per hour, category mix, top domains with counts, "
+        "estimated app minutes per day, countries contacted",
+        f"{len(context.get('alerts') or [])} alert(s) as text (addresses removed), "
+        f"{len(context.get('new_devices') or [])} new device name(s)",
+        "never sent: packets, pcap data, MAC or IP addresses, local (.local / LAN) names; "
+        "the API key only as the x-api-key header",
+    ]
+
+
+def preview(body: dict, context: dict | None = None) -> str:
+    """Human-readable dump of exactly what will be sent (minus the key header).
+
+    With `context`, it starts with a plain-English list of what that contains.
+    """
     lines = [f"POST {API_URL}", f"model: {body['model']}",
              "headers: content-type, anthropic-version, x-api-key (from ANTHROPIC_API_KEY, not shown)"
-             + (", anthropic-beta" if "fallbacks" in body else ""),
-             "", "--- system ---", body["system"], "", "--- message ---",
-             body["messages"][0]["content"]]
+             + (", anthropic-beta" if "fallbacks" in body else "")]
+    if context is not None:
+        lines += ["", "--- what this includes ---"] + [f"  * {ln}" for ln in sent_summary(context)]
+    lines += ["", "--- system ---", body["system"], "", "--- message ---",
+              body["messages"][0]["content"]]
     return "\n".join(lines)
