@@ -639,6 +639,37 @@ class Store:
                  "remote_port": rport, "proto": proto, "bytes": b, "detail": detail}
                 for ts, m, kind, host, rip, rport, proto, b, detail in self.db.execute(sql, args)]
 
+    def query_alerts(self, network_id: str | None = None, since: float | None = None,
+                     severities=None, kind: str | None = None, mac: str | None = None,
+                     limit: int = 500) -> list[dict]:
+        """Newest-first stored alerts. network_id None = every network."""
+        sql = ("SELECT ts, network_id, mac, ip, kind, severity, name, detail FROM alerts "
+               "WHERE 1=1")
+        args: list = []
+        if network_id:
+            sql += " AND network_id=?"
+            args.append(network_id)
+        if since is not None:
+            sql += " AND ts >= ?"
+            args.append(float(since))
+        if kind:
+            sql += " AND kind=?"
+            args.append(kind)
+        if mac:
+            sql += " AND mac=?"
+            args.append(_norm_mac(mac))
+        sql += " ORDER BY ts DESC, rowid DESC"
+        out = []
+        for ts, nid, m, ip, k, sev, name, detail in self.db.execute(sql, args):
+            sev = sev or _default_severity(k)
+            if severities and sev not in severities:
+                continue
+            out.append({"ts": ts, "network_id": nid, "mac": m, "ip": ip, "kind": k,
+                        "severity": sev, "name": name, "detail": detail})
+            if len(out) >= limit:
+                break
+        return out
+
     def _empty_snapshot(self, nid=None) -> dict:
         return {"started": None, "packets": 0, "network_id": nid, "devices": {},
                 "bytes_up": {}, "bytes_down": {}, "sni": {}, "dns": {}, "flows": {},

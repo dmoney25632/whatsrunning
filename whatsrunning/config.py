@@ -11,6 +11,10 @@ Keys:
   notify_min_severity    str   "info" / "warn" / "high": quietest alert that notifies
   features               dict  name -> bool; False turns a feature off. Analyzer
                                names (see analyzers/__init__.py) are features.
+  watchdog               dict  security-watchdog feeds and thresholds (threat feeds,
+                               allowed_resolvers, scan / upload-spike / unusual-hours
+                               limits, audit ports); any key in watchdog.DEFAULTS
+                               (whatsrunning/watchdog/__init__.py, documented there)
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ DEFAULTS: dict = {
     "notify": False,
     "notify_min_severity": "warn",
     "features": {},
+    "watchdog": {},
 }
 
 

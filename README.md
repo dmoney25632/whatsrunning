@@ -144,6 +144,52 @@ Alerts and per-device countries are stored, so the history builds up over time.
 Without the GeoIP database everything else still works; country info is just
 omitted.
 
+## Security watchdog
+
+Detection and reporting only — nothing is blocked and no traffic is changed.
+While `spoof` runs, whatsrunning also raises these alerts (each with a
+severity and a one-line "why this matters", each raised once per device):
+
+| Alert | Severity | When |
+|---|---|---|
+| `threat_intel` | high | a device looks up, opens HTTPS to, or exchanges traffic with an address on a threat feed |
+| `insecure_protocol` | warn | telnet; FTP / POP3 / IMAP / SMTP logins without TLS; HTTP requests with an `Authorization` header or POSTs to login-like paths (only the method, host and path are kept — never bodies or passwords) |
+| `scan` | warn | a device ARPs for / connects to many LAN addresses, many ports on one host, or one non-web port on many internet hosts within a minute |
+| `upload_spike` | warn | a device's last 10 minutes of upload is far above its own history |
+| `unusual_hours` | warn | a device is busy in an hour-of-week where (over ≥ 7 days of history) it almost never is |
+| `dns_bypass` | info | a device sends DNS to an internet resolver instead of the router, or uses DNS-over-TLS/HTTPS — which hides its lookups from whatsrunning |
+| `new_company` | info | a device you marked *trusted* talks to a company (knowledge base) for the first time |
+
+**Threat feeds.** `whatsrunning threat-update` downloads abuse.ch's
+[Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) and
+[SSL Blacklist](https://sslbl.abuse.ch/blacklist/) botnet C2 IP lists (CC0,
+no account needed) to `~/.whatsrunning/threats/`. Without them the threat
+check just stays quiet. URLhaus (malware domains) is not on by default: its
+downloads now need a personal abuse.ch Auth-Key and its terms are
+non-commercial; add your own export URL under `watchdog.threat_feeds` in
+`config.json` to use it. Any hosts-file, plain host/IP or URL list works.
+
+**Audit your own devices.** `sudo whatsrunning audit` (asks you to confirm by
+typing the router IP, like `spoof`) does a polite TCP connect check of
+common ports on every device — a few at a time, short timeouts, nothing sent
+— and explains what each open service means (telnet = weak, RTSP 554 =
+camera stream, SMB, RDP, VNC, MQTT...). It also asks the router over UPnP
+for its port mappings: each one is a hole from the internet into your home.
+Results are stored as device facts and alerts; `--json` prints the report as
+JSON. Use it only on a network you own.
+
+**Listing alerts.** `whatsrunning alerts [--network ID] [--since 24h]
+[--severity warn] [--kind KIND] [--json]`, or `/api/alerts` on the
+dashboard. `spoof --notify` / `audit --notify` send them as desktop
+notifications, respecting `notify_min_severity`.
+
+**Tuning.** Every threshold (scan window and counts, upload-spike multiplier
+and minimum, unusual-hours rules, audit ports, allowed resolvers) lives under
+a `"watchdog"` key in `~/.whatsrunning/config.json`; see
+`whatsrunning/watchdog/__init__.py` for the list and defaults. Each detector
+can be turned off with `"features": {"<alert name>": false}` (the scan
+detector is `lan_scan`, the plaintext one `insecure_protocols`).
+
 ## Web dashboard
 
 `whatsrunning ui` serves a local dashboard (devices sorted by traffic, a
@@ -201,7 +247,12 @@ registration:
   notifications) behind one interface; macOS and Linux implemented.
 - **Dashboard API** (`server.py`): `API_ROUTES` maps `/api/<name>` to
   `fn(ctx, query)`. Built in: `/api/stats`, `/api/networks`,
-  `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`.
+  `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`,
+  `/api/alerts?since=&severity=&kind=&mac=`.
+- **Periodic checks** (`checks.py`): `PERIODIC_CHECKS` factories
+  `(stats, store, network_id, config) -> check(now)` run on the main thread
+  during `spoof`, for detectors that need stored history (the watchdog's
+  behavior alerts live in `watchdog/behavior.py`).
 - **Alerts** (`alerts.py`): `ALERT_SINKS` receive every new alert
   (severity info / warn / high).
 - **Data model** (`store.py`, SQLite schema v3): `networks`, `devices`
