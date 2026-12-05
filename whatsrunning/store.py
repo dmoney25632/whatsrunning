@@ -13,7 +13,9 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-DEFAULT_DB = Path.home() / ".whatsrunning" / "data.db"
+from .paths import data_dir
+
+DEFAULT_DB = data_dir() / "data.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (

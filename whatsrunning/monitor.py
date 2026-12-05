@@ -11,7 +11,8 @@ deliberate:
   1. IP forwarding is enabled for the whole session, so every device keeps
      working — traffic is observed in passing, never held or dropped.
   2. On exit (including Ctrl-C or a crash) it RESTORES each device's view of
-     the router, so the network is left exactly as it was found.
+     the router, and this Mac's forwarding/redirect settings, so the network is
+     left exactly as it was found.
 
 Run it only on a network you own and administer.
 """
@@ -29,8 +30,16 @@ from scapy.sendrecv import AsyncSniffer, sendp
 
 from .discover import Device
 
+_DARWIN = platform.system() == "Darwin"
+
 # IP-forwarding sysctl key differs by OS.
-_FORWARD_KEY = "net.inet.ip.forwarding" if platform.system() == "Darwin" else "net.ipv4.ip_forward"
+_FORWARD_KEY = "net.inet.ip.forwarding" if _DARWIN else "net.ipv4.ip_forward"
+
+# When a host forwards a packet back out the interface it came in on, the
+# kernel normally sends the device an ICMP redirect ("skip me, go straight to
+# the router"). Devices that obey it stop passing through this Mac and capture
+# silently fades out, so redirects are switched off for the session.
+_REDIRECT_KEY = "net.inet.ip.redirect" if _DARWIN else "net.ipv4.conf.all.send_redirects"
 
 
 def _sysctl_get(key: str) -> str | None:
@@ -77,6 +86,7 @@ class Monitor:
         self._redirect_thread: threading.Thread | None = None
         self._sniffer: AsyncSniffer | None = None
         self._prev_forwarding: str | None = None
+        self._prev_redirect: str | None = None
         self.gateway_mac = gateway_mac or resolve_mac(gateway_ip, iface)
 
     # -- preconditions -----------------------------------------------------
@@ -98,6 +108,9 @@ class Monitor:
                 "Could not enable IP forwarding (need root). Without it, devices "
                 "would lose connectivity — refusing to continue."
             )
+        self._prev_redirect = _sysctl_get(_REDIRECT_KEY)
+        if self._prev_redirect is not None and self._prev_redirect != "0":
+            _sysctl_set(_REDIRECT_KEY, "0")   # best effort; capture still works without
         self._sniffer = AsyncSniffer(iface=self.iface, prn=self.processor, store=False)
         self._sniffer.start()
         self._redirect_thread = threading.Thread(target=self._redirect_loop, daemon=True)
@@ -120,37 +133,53 @@ class Monitor:
                 pass
             self._sniffer = None
         if self.gateway_mac:
-            for target in self.targets:
-                self._restore_pair(target)
+            self._restore_all()
         if self._prev_forwarding is not None:
             _sysctl_set(_FORWARD_KEY, self._prev_forwarding)
             self._prev_forwarding = None
+        if self._prev_redirect is not None:
+            _sysctl_set(_REDIRECT_KEY, self._prev_redirect)
+            self._prev_redirect = None
 
     # -- internals ---------------------------------------------------------
     def _redirect_loop(self) -> None:
         while not self._stop.is_set():
             for target in self.targets:
-                # Tell the device: "the router is at my MAC."
-                sendp(Ether(dst=target.mac) /
-                      ARP(op=2, pdst=target.ip, hwdst=target.mac,
-                          psrc=self.gateway_ip, hwsrc=self.our_mac),
-                      iface=self.iface, verbose=False)
-                # Tell the router: "that device is at my MAC."
-                sendp(Ether(dst=self.gateway_mac) /
-                      ARP(op=2, pdst=self.gateway_ip, hwdst=self.gateway_mac,
-                          psrc=target.ip, hwsrc=self.our_mac),
-                      iface=self.iface, verbose=False)
+                try:
+                    # Tell the device: "the router is at my MAC."
+                    sendp(Ether(dst=target.mac) /
+                          ARP(op=2, pdst=target.ip, hwdst=target.mac,
+                              psrc=self.gateway_ip, hwsrc=self.our_mac),
+                          iface=self.iface, verbose=False)
+                    # Tell the router: "that device is at my MAC."
+                    sendp(Ether(dst=self.gateway_mac) /
+                          ARP(op=2, pdst=self.gateway_ip, hwdst=self.gateway_mac,
+                              psrc=target.ip, hwsrc=self.our_mac),
+                          iface=self.iface, verbose=False)
+                except Exception:
+                    # A transient send error (Wi-Fi blip) must not kill the
+                    # loop — capture would silently stop while the view looks live.
+                    pass
             self._stop.wait(self.interval)
 
-    def _restore_pair(self, target: Device) -> None:
-        # Broadcast the TRUE mappings several times so both sides relearn fast.
-        for _ in range(4):
-            sendp(Ether(dst="ff:ff:ff:ff:ff:ff") /
-                  ARP(op=2, pdst=target.ip, hwdst=target.mac,
-                      psrc=self.gateway_ip, hwsrc=self.gateway_mac),
-                  iface=self.iface, verbose=False)
-            sendp(Ether(dst="ff:ff:ff:ff:ff:ff") /
-                  ARP(op=2, pdst=self.gateway_ip, hwdst=self.gateway_mac,
-                      psrc=target.ip, hwsrc=target.mac),
-                  iface=self.iface, verbose=False)
-            time.sleep(0.2)
+    def _restore_all(self, rounds: int = 4) -> None:
+        """Broadcast the TRUE mappings for every device, several rounds.
+
+        Rounds go across all devices before pausing, so restoring takes about
+        a second in total regardless of how many devices there are.
+        """
+        for i in range(rounds):
+            for target in self.targets:
+                try:
+                    sendp(Ether(dst="ff:ff:ff:ff:ff:ff") /
+                          ARP(op=2, pdst=target.ip, hwdst=target.mac,
+                              psrc=self.gateway_ip, hwsrc=self.gateway_mac),
+                          iface=self.iface, verbose=False)
+                    sendp(Ether(dst="ff:ff:ff:ff:ff:ff") /
+                          ARP(op=2, pdst=self.gateway_ip, hwdst=self.gateway_mac,
+                              psrc=target.ip, hwsrc=target.mac),
+                          iface=self.iface, verbose=False)
+                except Exception:
+                    pass
+            if i < rounds - 1:
+                time.sleep(0.25)

@@ -19,8 +19,31 @@ class NetworkInfo:
     gateway_ip: str         # the router
     netmask_prefix: int     # e.g. 24
     cidr: str               # e.g. "192.168.1.0/24"
-    ssid: str | None        # Wi-Fi name, if on Wi-Fi
+    ssid: str | None        # Wi-Fi name, if on Wi-Fi and macOS reveals it
     host_count: int         # how many addresses the subnet holds
+    is_wifi: bool = False   # the interface is Wi-Fi (even if the name is hidden)
+    hotspot: bool = False   # looks like a phone's Personal Hotspot, not a home router
+
+    @property
+    def where(self) -> str:
+        """Plain-English description of the connection."""
+        if self.hotspot:
+            return "an iPhone Personal Hotspot"
+        if self.is_wifi:
+            return f'Wi-Fi "{self.ssid}"' if self.ssid else "Wi-Fi (macOS hides the network name)"
+        return "a wired network"
+
+
+# iOS Personal Hotspot always hands out 172.20.10.0/28 with the phone at .1.
+_HOTSPOT_NET = ipaddress.ip_network("172.20.10.0/28")
+
+
+def looks_like_hotspot(gateway_ip: str, cidr: str) -> bool:
+    try:
+        return (ipaddress.ip_address(gateway_ip) == ipaddress.ip_address("172.20.10.1")
+                and ipaddress.ip_network(cidr, strict=False).subnet_of(_HOTSPOT_NET))
+    except ValueError:
+        return False
 
 
 def _run(cmd: list[str]) -> str:
@@ -55,12 +78,33 @@ def interface_ipv4(iface: str) -> tuple[str | None, int | None]:
     return ip, prefix
 
 
+def is_wifi_interface(iface: str) -> bool:
+    """True if macOS lists this interface as its Wi-Fi hardware port."""
+    out = _run(["networksetup", "-listallhardwareports"])
+    port = None
+    for line in out.splitlines():
+        if line.startswith("Hardware Port:"):
+            port = line.split(":", 1)[1].strip()
+        elif line.startswith("Device:") and line.split(":", 1)[1].strip() == iface:
+            return port in ("Wi-Fi", "AirPort")
+    return False
+
+
 def current_ssid(iface: str) -> str | None:
-    """Wi-Fi network name, or None if wired / unavailable."""
-    out = _run(["networksetup", "-getairportnetwork", iface])
-    m = re.search(r"Current Wi-Fi Network:\s*(.+)", out)
-    if m:
-        return m.group(1).strip()
+    """Wi-Fi network name, or None if wired / unavailable.
+
+    Recent macOS versions redact the SSID from command-line tools unless the
+    calling app has Location Services permission, so this often returns None
+    even on Wi-Fi. That's cosmetic — nothing else depends on the name.
+    """
+    for cmd, pat in ((["ipconfig", "getsummary", iface], r"^\s*SSID\s*:\s*(.+)$"),
+                     (["networksetup", "-getairportnetwork", iface],
+                      r"Current Wi-Fi Network:\s*(.+)")):
+        m = re.search(pat, _run(cmd), re.MULTILINE)
+        if m:
+            name = m.group(1).strip()
+            if name and name != "<redacted>":
+                return name
     return None
 
 
@@ -107,12 +151,15 @@ def detect() -> NetworkInfo | None:
     if not gw or gw == "0.0.0.0":
         return None
     net = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
+    wifi = is_wifi_interface(iface)
     return NetworkInfo(
         interface=iface,
         local_ip=ip,
         gateway_ip=gw,
         netmask_prefix=prefix,
         cidr=str(net),
-        ssid=current_ssid(iface),
+        ssid=current_ssid(iface) if wifi else None,
         host_count=net.num_addresses,
+        is_wifi=wifi,
+        hotspot=looks_like_hotspot(gw, str(net)),
     )

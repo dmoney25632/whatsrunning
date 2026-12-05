@@ -68,6 +68,14 @@ const COLORS = {
 };
 const HIGH = new Set(["high"]);
 
+// Names come from devices on the network (DNS queries, TLS SNI, reverse DNS),
+// so treat every string as untrusted: escape before it touches innerHTML.
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c =>
+    ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+}
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
 function human(n) {
   const u = ["B","KB","MB","GB","TB"]; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
@@ -86,7 +94,7 @@ function render(data) {
   const el = elapsed(data.started);
   document.getElementById("meta").innerHTML =
     (live ? `<b>live</b> · ${el} elapsed · <b>${(data.packets||0).toLocaleString()}</b> packets · ` : "showing <b>stored</b> data · ")
-    + `<b>${data.device_count}</b> devices`;
+    + `<b>${num(data.device_count)}</b> devices`;
 
   const main = document.getElementById("main");
   if (!data.devices || !data.devices.length) {
@@ -97,31 +105,31 @@ function render(data) {
     ? '<div class="alerts">' + data.alerts.slice(0, 6).map(a => {
         const hot = a.kind === "new_country" ? " hot" : "";
         const icon = a.kind === "new_country" ? "🌍" : (a.kind === "new_device" ? "➕" : "•");
-        return `<div class="alert${hot}">${icon} <b>${a.name}</b> ${a.text}</div>`;
+        return `<div class="alert${hot}">${icon} <b>${esc(a.name)}</b> ${esc(a.text)}</div>`;
       }).join("") + "</div>"
     : "";
   main.innerHTML = alertsHtml + data.devices.map(dev => {
     const bar = dev.breakdown.map(b =>
-      `<span style="width:${b.pct}%;background:${COLORS[b.category]||COLORS.other}" title="${b.label} ${b.pct}%"></span>`
+      `<span style="width:${num(b.pct)}%;background:${COLORS[b.category]||COLORS.other}" title="${esc(b.label)} ${num(b.pct)}%"></span>`
     ).join("");
     const legend = dev.breakdown.map(b => {
       const hot = HIGH.has(b.risk) ? " hot" : "";
-      return `<span class="${hot.trim()}"><span class="dot" style="background:${COLORS[b.category]||COLORS.other}"></span>${b.label} ${b.pct}%</span>`;
+      return `<span class="${hot.trim()}"><span class="dot" style="background:${COLORS[b.category]||COLORS.other}"></span>${esc(b.label)} ${num(b.pct)}%</span>`;
     }).join("");
     const rows = dev.top.map(t => {
-      const tag = t.known ? `${t.company} · ${t.category}` : "unclassified";
+      const tag = t.known ? `${esc(t.company)} · ${esc(t.category)}` : "unclassified";
       const hot = HIGH.has(t.risk) ? ' <span class="hot">!</span>' : "";
-      return `<tr><td class="count">${t.count}×</td><td class="host">${t.name}</td><td class="tag">${tag}${hot}</td></tr>`;
+      return `<tr><td class="count">${num(t.count)}×</td><td class="host">${esc(t.name)}</td><td class="tag">${tag}${hot}</td></tr>`;
     }).join("");
     return `<div class="card">
       <div class="devhead">
-        <div><span class="name">${dev.name}</span><span class="ip">${dev.ip}</span></div>
-        <div class="traffic">↑<b>${human(dev.bytes_up)}</b> ↓<b>${human(dev.bytes_down)}</b></div>
+        <div><span class="name">${esc(dev.name)}</span><span class="ip">${esc(dev.ip)}</span></div>
+        <div class="traffic">↑<b>${human(num(dev.bytes_up))}</b> ↓<b>${human(num(dev.bytes_down))}</b></div>
       </div>
       <div class="bar">${bar}</div>
       <div class="legend">${legend}</div>
       <table>${rows}</table>
-      ${dev.countries && dev.countries.length ? `<div class="countries">🌍 ${dev.countries.map(c => c.name).join(", ")}</div>` : ""}
+      ${dev.countries && dev.countries.length ? `<div class="countries">🌍 ${dev.countries.map(c => esc(c.name)).join(", ")}</div>` : ""}
     </div>`;
   }).join("") + '<div class="foot">Contents stay encrypted — these are names and volumes only. Auto-refreshes every 2s.</div>';
 }

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 import threading
 
-from . import net, discover, report, knowledge
+from . import net, discover, report, knowledge, paths
 from .store import Store
 
 
@@ -24,12 +25,21 @@ def _require_root() -> None:
 
 
 def _print_network(info: net.NetworkInfo) -> None:
-    where = f'Wi-Fi "{info.ssid}"' if info.ssid else "a wired network"
-    print(f"  You are on {where}")
+    print(f"  You are on {info.where}")
     print(f"  Interface : {info.interface}")
     print(f"  This Mac  : {info.local_ip}")
     print(f"  Router    : {info.gateway_ip}")
     print(f"  Subnet    : {info.cidr}  (~{info.host_count} addresses)")
+    if info.hotspot:
+        print("\n  ! This Mac is on a phone's Personal Hotspot, not your home network.")
+        print("    There are no home devices to see from here — join your home Wi-Fi first.")
+
+
+def _scan_range(info: net.NetworkInfo) -> str:
+    rng = discover.scan_range(info.cidr, info.local_ip)
+    if rng != info.cidr:
+        print(f"  (subnet is large — scanning the {rng} around this Mac)")
+    return rng
 
 
 def cmd_detect(_args) -> None:
@@ -46,7 +56,7 @@ def cmd_discover(_args) -> None:
         sys.exit("Could not detect a network — are you online?")
     _print_network(info)
     print("\n  Scanning for devices...")
-    devices = discover.scan(info.cidr, info.interface)
+    devices = discover.scan(_scan_range(info), info.interface)
     print(f"\n  Found {len(devices)} device(s):\n")
     for d in devices:
         tag = " (router)" if d.ip == info.gateway_ip else ""
@@ -69,11 +79,13 @@ def cmd_spoof(args) -> None:
     _print_network(info)
     print("\n  It will watch traffic on a network you own and administer, and")
     print("  will restore every device's settings when you stop (Ctrl-C).")
+    if info.hotspot:
+        sys.exit("\n  Refusing to monitor a phone hotspot. Join your home Wi-Fi and re-run.")
     if input("\n  Monitor this network? Type the router IP to confirm: ").strip() != info.gateway_ip:
         sys.exit("  Not confirmed — nothing was changed.")
 
     print("\n  Discovering devices...")
-    devices = discover.scan(info.cidr, info.interface)
+    devices = discover.scan(_scan_range(info), info.interface)
     by_ip = {d.ip: d for d in devices}
     our_mac = mon_mod.own_mac(info.interface)
     gateway_mac = by_ip[info.gateway_ip].mac if info.gateway_ip in by_ip else None
@@ -99,7 +111,7 @@ def cmd_spoof(args) -> None:
     if gdb is None:
         print("  (no GeoIP data yet — run `whatsrunning geoip-update` for country info)")
 
-    processor = PacketProcessor(stats)
+    processor = PacketProcessor(stats, our_mac=our_mac, our_ip=info.local_ip)
     mon = Monitor(info.interface, info.gateway_ip, targets, processor,
                   our_mac=our_mac, gateway_mac=gateway_mac)
 
@@ -114,13 +126,25 @@ def cmd_spoof(args) -> None:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         print(f"  Live dashboard: http://{args.host}:{args.port}")
 
+    # Closing the terminal (SIGHUP) or `kill` (SIGTERM) must still restore the
+    # network, so treat them like Ctrl-C and fall through to teardown below.
+    def _as_interrupt(_sig, _frame):
+        raise KeyboardInterrupt
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _as_interrupt)
+
     store = Store()
     try:
         mon.start()
         live.run_live(stats, mon.stopped)   # renders until Ctrl-C
     except KeyboardInterrupt:
         mon.stop()
+    except RuntimeError as e:
+        print(f"\n  {e}")
     finally:
+        # Don't let an impatient second Ctrl-C abort the restore halfway.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
         print("\n  Stopping — restoring the network...")
         if srv is not None:
             srv.shutdown()
@@ -128,12 +152,17 @@ def cmd_spoof(args) -> None:
         mon.teardown()
         store.persist_snapshot(stats.snapshot())
         store.close()
-        print("  Done. Network restored. Saved to ~/.whatsrunning/data.db\n")
-        print(report.summary(Store()))
+        paths.give_back()
+        print(f"  Done. Network restored. Saved to {paths.data_dir() / 'data.db'}\n")
+        cmd_report(args)
 
 
 def cmd_report(_args) -> None:
-    print(report.summary(Store()))
+    store = Store()
+    try:
+        print(report.summary(store))
+    finally:
+        store.close()
 
 
 def cmd_ui(args) -> None:
@@ -157,6 +186,7 @@ def cmd_geoip_update(_args) -> None:
         path = geo.update()
     except Exception as e:  # noqa: BLE001
         sys.exit(f"  Failed: {e}")
+    paths.give_back()
     gdb = geo.GeoDB.load()
     count = f"{len(gdb.starts):,}" if gdb else "0"
     print(f"  Saved to {path}")

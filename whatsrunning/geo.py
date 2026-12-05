@@ -17,12 +17,14 @@ import json
 import urllib.request
 from pathlib import Path
 
+from .paths import data_dir
+
 try:
     from importlib.resources import files as _files
 except ImportError:  # pragma: no cover
     _files = None
 
-DB_PATH = Path.home() / ".whatsrunning" / "dbip-country-lite.csv.gz"
+DB_PATH = data_dir() / "dbip-country-lite.csv.gz"
 _DOWNLOAD = "https://download.db-ip.com/free/dbip-country-lite-{ym}.csv.gz"
 
 

@@ -58,6 +58,19 @@ python3 -m venv .venv
 ./.venv/bin/pip install -e .
 ```
 
+## Run it from this checkout (quickest on your own Mac)
+
+```bash
+python3 -m venv .venv && ./.venv/bin/pip install -e .   # once
+./.venv/bin/whatsrunning detect                          # check you're on home Wi-Fi
+sudo ./.venv/bin/whatsrunning spoof --ui                 # monitor + live dashboard
+```
+
+Then open <http://127.0.0.1:7777>. Join your **home Wi-Fi** first: `detect`
+warns you if the Mac is on a phone's Personal Hotspot, where there are no home
+devices to see. Files land in your own `~/.whatsrunning/` and stay owned by
+you, even though `spoof` runs under sudo.
+
 ## Use
 
 ```bash
@@ -166,6 +179,9 @@ for new devices and new destination countries. Data is stored locally in
   redirection; it may be unreliable or not start.
 - Routing a whole home through a laptop's Wi-Fi is slower than the real
   router; this is a monitoring tool, not something to leave on permanently.
+- **IPv6 traffic isn't redirected.** ARP only covers IPv4, so on networks
+  with IPv6 turned on (common with Xfinity and Google Wifi) a share of each
+  device's traffic — often big streaming services — goes around the Mac.
 - Devices that hard-code their own DNS (some TVs, Chromecasts) reveal less,
   and DNS-over-HTTPS hides lookups (the TLS SNI still shows the resolver).
 - **macOS** is the primary target. **Linux** works best-effort (network

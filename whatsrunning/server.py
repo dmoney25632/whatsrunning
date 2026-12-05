@@ -28,7 +28,18 @@ def _dashboard_html() -> bytes:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    provider = None  # set on the subclass in make_server
+    provider = None        # set on the subclass in make_server
+    allowed_hosts = None   # Host header values we answer; None = any
+
+    def _host_ok(self) -> bool:
+        """Refuse requests whose Host header isn't this machine.
+
+        Without this, any web page you visit could use DNS rebinding (point its
+        own domain at 127.0.0.1) and read your network data from the dashboard.
+        """
+        if self.allowed_hosts is None:
+            return True
+        return (self.headers.get("Host") or "").lower() in self.allowed_hosts
 
     def log_message(self, *_args):  # keep the terminal clean
         pass
@@ -37,10 +48,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if not self._host_ok():
+            self._send(403, "text/plain", b"forbidden")
+            return
         if self.path == "/" or self.path.startswith("/?"):
             self._send(200, "text/html; charset=utf-8", _dashboard_html())
         elif self.path.startswith("/api/stats"):
@@ -58,6 +74,10 @@ def make_server(provider, host: str = "127.0.0.1", port: int = 7777) -> Threadin
     handler = type("Handler", (_Handler,), {"provider": staticmethod(provider)})
     srv = ThreadingHTTPServer((host, port), handler)
     srv.daemon_threads = True
+    if host not in ("0.0.0.0", "", "::"):
+        bound = srv.server_address[1]          # the real port, even if 0 was asked
+        handler.allowed_hosts = {f"{h}:{bound}" for h in
+                                 ("127.0.0.1", "localhost", "[::1]", host.lower())}
     return srv
 
 
