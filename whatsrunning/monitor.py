@@ -50,7 +50,9 @@ class Monitor:
                  interval: float = 2.0):
         self.iface = iface
         self.gateway_ip = gateway_ip
+        self._targets_lock = threading.Lock()
         self.targets = [t for t in targets if t.mac]
+        self._target_macs = {t.mac.lower() for t in self.targets}
         self.processor = processor
         self.our_mac = our_mac
         self.interval = interval
@@ -100,6 +102,24 @@ class Monitor:
     def stop(self) -> None:
         self._stop.set()
 
+    def add_target(self, device) -> bool:
+        """Follow a device that joined mid-session. Thread-safe; from then on
+        the redirect loop includes it and teardown restores it. Returns False
+        if it has no MAC or is already a target."""
+        mac = (device.mac or "").lower()
+        if not mac:
+            return False
+        with self._targets_lock:
+            if mac in self._target_macs:
+                return False
+            self.targets.append(device)
+            self._target_macs.add(mac)
+        return True
+
+    def _targets_snapshot(self) -> list:
+        with self._targets_lock:
+            return list(self.targets)
+
     def teardown(self) -> None:
         """Put the network back exactly as it was. Safe to call more than once."""
         self._stop.set()
@@ -121,7 +141,7 @@ class Monitor:
     # -- internals ---------------------------------------------------------
     def _redirect_loop(self) -> None:
         while not self._stop.is_set():
-            for target in self.targets:
+            for target in self._targets_snapshot():
                 try:
                     # Tell the device: "the router is at my MAC."
                     sendp(Ether(dst=target.mac) /
@@ -145,8 +165,9 @@ class Monitor:
         Rounds go across all devices before pausing, so restoring takes about
         a second in total regardless of how many devices there are.
         """
+        targets = self._targets_snapshot()
         for i in range(rounds):
-            for target in self.targets:
+            for target in targets:
                 try:
                     sendp(Ether(dst="ff:ff:ff:ff:ff:ff") /
                           ARP(op=2, pdst=target.ip, hwdst=target.mac,

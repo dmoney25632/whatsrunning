@@ -55,8 +55,11 @@ def test_windows_forwarding_roundtrip(monkeypatch):
     monkeypatch.setattr(windows, "_ps", fake_ps)
     assert windows.get_forwarding() == "0"
     assert windows.set_forwarding("1") is True
-    assert state == {"IPv4": "Enabled", "IPv6": "Enabled"}
+    # IPv6 forwarding is left untouched on Windows (no IPv6 redirection there).
+    assert state == {"IPv4": "Enabled", "IPv6": "Disabled"}
     assert windows.get_forwarding() == "1"
+    assert windows.set_forwarding("0") is True
+    assert state == {"IPv4": "Disabled", "IPv6": "Disabled"}
 
 
 def test_windows_redirects(monkeypatch):

@@ -97,6 +97,14 @@ whatsrunning ui
 # ...or watch it live in the browser while monitoring
 sudo whatsrunning spoof --ui
 
+# IPv6 is redirected and new devices are followed by default; opt out with:
+sudo whatsrunning spoof --no-ipv6 --no-follow-new
+
+# Save full packets to a Wireshark-readable file (metadata stays the default).
+# HTTPS contents stay encrypted. --pcap-max-mb caps the file (default 500);
+# --pcap-device (repeatable, IP or MAC) records only some devices.
+sudo whatsrunning spoof --pcap ~/home.pcap --pcap-max-mb 200 --pcap-device 192.168.1.21
+
 # Look up what any domain is (no root, uses the knowledge base)
 whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
 
@@ -460,13 +468,21 @@ for new devices and new destination countries. Data is stored locally in
 
 ### Known limits (honest ones)
 
-- **WPA3 networks / modern gear** increasingly detect and resist ARP
-  redirection; it may be unreliable or not start.
+- **WPA3 networks / modern gear** increasingly detect and resist ARP (and
+  IPv6 Neighbor Discovery) redirection; it may be unreliable or not start.
 - Routing a whole home through a laptop's Wi-Fi is slower than the real
   router; this is a monitoring tool, not something to leave on permanently.
-- **IPv6 traffic isn't redirected.** ARP only covers IPv4, so on networks
-  with IPv6 turned on (common with Xfinity and Google Wifi) a share of each
-  device's traffic — often big streaming services — goes around the Mac.
+- **IPv6** is redirected too, alongside IPv4, using Neighbor Discovery (the
+  IPv6 analogue of ARP) — important on networks with IPv6 on (common with
+  Xfinity and Google Wifi), where a share of each device's traffic, often big
+  streaming services, would otherwise go around the Mac. It needs an IPv6
+  default gateway to exist; on IPv4-only networks it simply does nothing.
+  Disable with `spoof --no-ipv6`. Like ARP, ND redirection can be resisted by
+  modern gear, and this is only verifiable on a network that actually runs
+  IPv6.
+- **QUIC / HTTP3** site names are recovered from the (unencrypted-keyed) QUIC
+  Initial on UDP/443, so HTTP3 destinations show up like TLS SNI does. Needs
+  the `cryptography` package; without it, QUIC names are simply skipped.
 - Devices that hard-code their own DNS (some TVs, Chromecasts) reveal less,
   and DNS-over-HTTPS hides lookups (the TLS SNI still shows the resolver).
 - **macOS, Linux and Windows 11** are all supported (see

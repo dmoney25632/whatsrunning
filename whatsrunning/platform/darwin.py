@@ -13,6 +13,9 @@ FORWARD_KEY = "net.inet.ip.forwarding"
 # Stop the kernel telling devices "skip me, go straight to the router" (ICMP
 # redirect) while traffic passes through, or capture silently fades out.
 REDIRECT_KEY = "net.inet.ip.redirect"
+# IPv6 equivalents (see monitor6.py). Same reasoning as above, for IPv6.
+FORWARD6_KEY = "net.inet6.ip6.forwarding"
+REDIRECT6_KEY = "net.inet6.ip6.redirect"
 
 
 def is_admin() -> bool:
@@ -100,6 +103,50 @@ def get_redirects() -> str | None:
 
 def set_redirects(value: str) -> bool:
     return sysctl_set(REDIRECT_KEY, value)
+
+
+def get_forwarding6() -> str | None:
+    return sysctl_get(FORWARD6_KEY)
+
+
+def set_forwarding6(value: str) -> bool:
+    return sysctl_set(FORWARD6_KEY, value)
+
+
+def get_redirects6() -> str | None:
+    return sysctl_get(REDIRECT6_KEY)
+
+
+def set_redirects6(value: str) -> bool:
+    return sysctl_set(REDIRECT6_KEY, value)
+
+
+def default_gateway6(iface: str | None = None) -> str | None:
+    """The router's IPv6 address for the default route (usually link-local)."""
+    out = run(["route", "-n", "get", "-inet6", "default"])
+    gw = None
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("gateway:"):
+            gw = line.split(":", 1)[1].strip()
+    if gw:
+        # macOS appends the scope as "fe80::1%en0"; keep it off the bare address.
+        return gw.split("%", 1)[0]
+    return None
+
+
+def ipv6_neighbors(iface: str | None = None) -> list[tuple[str, str]]:
+    """(ipv6, mac) pairs from the macOS neighbor cache (`ndp -an`)."""
+    out = []
+    for line in run(["ndp", "-an"]).splitlines():
+        parts = line.split()
+        if len(parts) < 2 or ":" not in parts[0]:
+            continue
+        addr = parts[0].split("%", 1)[0]
+        mac = parts[1].lower()
+        if re.match(r"^([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}$", mac):
+            out.append((addr, mac))
+    return out
 
 
 def _applescript_str(s: str) -> str:

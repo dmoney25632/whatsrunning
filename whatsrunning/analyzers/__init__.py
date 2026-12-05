@@ -23,6 +23,8 @@ from .flows import FlowAnalyzer
 from .insecure import InsecureProtocolAnalyzer
 from .scan import ScanAnalyzer
 from .threat import ThreatIntelAnalyzer
+from .ipv6 import Ipv6Analyzer
+from .quic import QuicSniAnalyzer
 from .tls import TlsSniAnalyzer
 from .ja4 import Ja4Analyzer
 from .mdns import MdnsAnalyzer
@@ -37,6 +39,8 @@ DEFAULT_ANALYZERS: list = [
     TlsSniAnalyzer,
     Ja4Analyzer,          # reads the hello tls_sni just reassembled
     FlowAnalyzer,
+    Ipv6Analyzer,         # IPv6 DNS/SNI/flows, attributed by MAC
+    QuicSniAnalyzer,      # HTTP/3 site names
     ThreatIntelAnalyzer,
     DnsBypassAnalyzer,
     InsecureProtocolAnalyzer,

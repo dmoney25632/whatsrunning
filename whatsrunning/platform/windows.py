@@ -174,10 +174,10 @@ def get_forwarding() -> str | None:
 
 def set_forwarding(value: str) -> bool:
     ifindex = _state.get("ifindex")
-    ok = _set_forwarding(ifindex, "IPv4", value)
-    # IPv6 too when the interface has it; its success doesn't gate the result.
-    _set_forwarding(ifindex, "IPv6", value)
-    return ok
+    # IPv4 only. IPv6 redirection isn't implemented on Windows yet (monitor6
+    # stays disabled here), so IPv6 forwarding is left exactly as it was —
+    # restoring the IPv4 value onto IPv6 could otherwise change it.
+    return _set_forwarding(ifindex, "IPv4", value)
 
 
 # -- ICMP redirects (global) -------------------------------------------------

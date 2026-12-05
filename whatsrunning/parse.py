@@ -44,15 +44,22 @@ class PacketProcessor:
     def __init__(self, stats: LiveStats, our_mac: str | None = None,
                  our_ip: str | None = None, analyzers: list | None = None,
                  gateway_ip: str | None = None, gateway_mac: str | None = None,
-                 network_id: str | None = None, config: dict | None = None):
+                 network_id: str | None = None, config: dict | None = None,
+                 on_new_device=None, taps: list | None = None):
         self.stats = stats
         self.ctx = CaptureContext(stats, our_ip=our_ip, our_mac=our_mac,
                                   gateway_ip=gateway_ip, gateway_mac=gateway_mac,
-                                  network_id=network_id, config=config)
+                                  network_id=network_id, config=config,
+                                  on_new_device=on_new_device)
         self.our_mac = self.ctx.our_mac
         self.our_ip = our_ip
         self.analyzers = (_analyzers.build(config=config) if analyzers is None
                           else list(analyzers))
+        # Packet taps run on every surviving packet, after the de-dup filtering
+        # the analyzers rely on (so they get exactly one copy per packet). Used
+        # by `spoof --pcap` to record full packets; a tap error never stops
+        # capture.
+        self.taps = list(taps or [])
         self.errors: Counter = Counter()
         self.last_error: dict = {}
 
@@ -62,6 +69,12 @@ class PacketProcessor:
         if IP in pkt and self.our_ip and self.our_ip in (pkt[IP].src, pkt[IP].dst):
             return
         self.stats.bump_packets()
+        for tap in self.taps:
+            try:
+                tap(pkt)
+            except Exception as e:  # a broken tap must never stop capture
+                self.errors["tap"] += 1
+                self.last_error["tap"] = f"{type(e).__name__}: {e}"
         for analyzer in self.analyzers:
             try:
                 analyzer(pkt, self.ctx)
