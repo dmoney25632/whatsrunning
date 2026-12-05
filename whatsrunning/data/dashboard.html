@@ -1,149 +1,1287 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>whatsrunning</title>
-<style>
+<link rel="icon" href="data:,">
+<style nonce="__CSP_NONCE__">
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --surface-2: #f3f3f3;
+  --ink: #191919; --ink-2: #666666; --ink-3: #8a8a8a;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s1-wash: rgba(37,125,224,0.10); --s1-track: #cce3fd;
+  --good: #0aac23; --good-ink: #006c10; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --good-track: #d5f0da; --warning-track: #fdecc4; --critical-track: #f7d4d4;
+  --accent-ink: #1b64be; --focus: #257de0;
+  --banner: #fff6dd; --banner-ink: #5c4400;
+  --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 16px rgba(0,0,0,0.04);
+  --radius: 12px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1117; --card: #161b22; --line: #30363d;
-    --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff; --hot: #ff7b72;
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --surface-2: #222222;
+    --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s1-wash: rgba(51,140,237,0.14); --s1-track: #0f3a6e;
+    --good-ink: #53c556; --good-track: #12361a; --warning-track: #3d3110; --critical-track: #3d1717;
+    --accent-ink: #84b9f3; --focus: #519ced;
+    --banner: #3a2f0c; --banner-ink: #fbe3a0;
+    --shadow: none;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  header {
-    position: sticky; top: 0; background: var(--bg);
-    border-bottom: 1px solid var(--line); padding: 16px 24px; z-index: 2;
-  }
-  header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
-  header h1 span { color: var(--accent); }
-  .meta { color: var(--dim); font-size: 13px; margin-top: 4px; }
-  .meta b { color: var(--fg); font-weight: 600; }
-  main { padding: 20px 24px 60px; max-width: 980px; margin: 0 auto; }
-  .card {
-    background: var(--card); border: 1px solid var(--line);
-    border-radius: 10px; padding: 16px 18px; margin-bottom: 14px;
-  }
-  .devhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .name { font-size: 16px; font-weight: 600; }
-  .ip { color: var(--dim); font-size: 12px; margin-left: 8px; font-weight: 400; }
-  .traffic { color: var(--dim); font-size: 13px; white-space: nowrap; }
-  .traffic b { color: var(--fg); }
-  .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 12px 0 8px; background: #21262d; }
-  .bar span { height: 100%; }
-  .legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 12px; color: var(--dim); }
-  .legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-  .legend .hot { color: var(--hot); }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
-  td { padding: 3px 0; vertical-align: top; }
-  td.count { color: var(--dim); width: 52px; }
-  td.host { font-variant-numeric: tabular-nums; }
-  td.tag { color: var(--dim); text-align: right; white-space: nowrap; }
-  td.tag .hot { color: var(--hot); }
-  .empty { color: var(--dim); text-align: center; padding: 60px 0; }
-  .foot { color: var(--dim); font-size: 12px; margin-top: 24px; text-align: center; }
-  .alerts { margin-bottom: 16px; }
-  .alert { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent);
-           border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; font-size: 13px; }
-  .alert.hot { border-left-color: var(--hot); }
-  .countries { color: var(--dim); font-size: 12px; margin-top: 10px; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--ink); }
+body { font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent-ink); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+button, input, select { font: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.02rem; }
+h3 { font-size: 0.95rem; }
+.muted { color: var(--ink-2); }
+.small { font-size: 0.85rem; }
+.num { font-variant-numeric: tabular-nums; }
+.hide { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* -- frame -- */
+.top { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--border); }
+.top-in { max-width: 1240px; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 1.08rem; letter-spacing: -0.02em; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.brand svg { color: var(--s1); }
+.spacer { flex: 1; }
+.netpick { display: flex; align-items: center; gap: 8px; }
+.netpick label { color: var(--ink-2); font-size: 0.85rem; }
+select, input[type=search], input[type=text] {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-height: 34px;
+}
+select { padding-right: 26px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 0.82rem; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.pill.live .dot { background: var(--good); }
+.pill.live { color: var(--ink); }
+.pill.err .dot { background: var(--critical); }
+@media (prefers-reduced-motion: no-preference) {
+  .pill.live .dot { animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  .feed li.fresh { animation: fresh 2.5s ease-out; }
+  @keyframes fresh { from { background: var(--s1-wash); } to { background: transparent; } }
+}
+nav.tabs { max-width: 1240px; margin: 0 auto; padding: 0 12px; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+nav.tabs a { padding: 9px 12px 10px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+nav.tabs a:hover { color: var(--ink); text-decoration: none; }
+nav.tabs a[aria-current=page] { color: var(--ink); border-bottom-color: var(--s1); }
+nav.tabs .count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--critical); color: #fff; font-size: 0.72rem; text-align: center; line-height: 18px; }
+.demo-banner { background: var(--banner); color: var(--banner-ink); }
+.demo-banner div { max-width: 1240px; margin: 0 auto; padding: 8px 20px; font-size: 0.9rem; }
+.demo-banner strong { font-weight: 700; }
+.err-banner { background: var(--critical-track); }
+.err-banner div { max-width: 1240px; margin: 0 auto; padding: 8px 20px; font-size: 0.9rem; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 40px; }
+footer { max-width: 1240px; margin: 0 auto; padding: 0 20px 32px; color: var(--ink-2); font-size: 0.82rem; }
+
+/* -- building blocks -- */
+.page-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.page-head p { margin: 4px 0 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; min-width: 0; }
+.card + .card, .grid + .card, .card + .grid, .grid + .grid, .tiles + .card { margin-top: 16px; }
+.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.card-head .sub { color: var(--ink-2); font-size: 0.85rem; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+.grid > .card, .tiles > .card, .pgrid > .card { margin-top: 0 !important; }
+.tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.tile { padding: 16px 18px; }
+.tile .label { color: var(--ink-2); font-size: 0.88rem; }
+.tile .value { font-size: 2.1rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; margin-top: 4px; }
+.tile .note { color: var(--ink-2); font-size: 0.85rem; margin-top: 4px; }
+.tile a.value { color: var(--ink); display: inline-block; }
+.empty { color: var(--ink-2); padding: 18px 4px; font-size: 0.92rem; }
+.chart-empty { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--grid); border-radius: 8px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 4px 11px; border-radius: 6px; cursor: pointer; color: var(--ink-2); font-size: 0.86rem; }
+.seg button[aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
+.btn { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 0.88rem; min-height: 32px; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+.btn.link { border: 0; background: none; color: var(--accent-ink); padding: 0 2px; min-height: 0; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.controls input[type=search] { min-width: 200px; flex: 1 1 220px; max-width: 360px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 0.78rem; white-space: nowrap; }
+.chip.trust { color: var(--good-ink); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.legend { display: flex; gap: 14px; color: var(--ink-2); font-size: 0.84rem; align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+.key.s1, .bar-fill { background: var(--s1); }
+.key.s2 { background: var(--s2); }
+
+/* -- charts -- */
+.chart-host { width: 100%; min-height: 220px; position: relative; }
+svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
+svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+svg.chart .axis { stroke: var(--axis); stroke-width: 1; }
+svg.chart .tick { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg.chart .line.s1 { stroke: var(--s1); }
+svg.chart .line.s2 { stroke: var(--s2); }
+svg.chart .area.s1 { fill: var(--s1-wash); }
+svg.chart .cross { stroke: var(--ink-3); stroke-width: 1; }
+svg.chart .dot { stroke: var(--surface); stroke-width: 2; }
+svg.chart .dot.s1 { fill: var(--s1); }
+svg.chart .dot.s2 { fill: var(--s2); }
+svg.chart .hit { cursor: crosshair; outline: none; }
+svg.chart .hit:focus-visible { stroke: var(--focus); stroke-width: 2; }
+.tip { position: fixed; z-index: 50; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.14); padding: 8px 10px; font-size: 0.84rem; min-width: 150px; }
+.tip .t-head { color: var(--ink-2); margin-bottom: 4px; }
+.tip .t-row { display: flex; align-items: center; gap: 8px; }
+.tip .t-row strong { font-variant-numeric: tabular-nums; }
+.tip .t-row span.l { color: var(--ink-2); }
+.table-toggle { margin-top: 8px; }
+.tablewrap { overflow: auto; max-height: 320px; margin-top: 8px; border: 1px solid var(--grid); border-radius: 8px; }
+
+/* -- bar lists -- */
+ul.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+ul.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; }
+ul.bars .b-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 8px; min-width: 0; }
+ul.bars .b-name > span, ul.bars .b-name > a { overflow: hidden; text-overflow: ellipsis; }
+ul.bars .b-val { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 500; text-align: right; }
+ul.bars .b-sub { grid-column: 1 / -1; color: var(--ink-2); font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.bars .b-track { grid-column: 1 / -1; height: 8px; }
+.bar-fill { height: 8px; border-radius: 0 4px 4px 0; min-width: 2px; }
+.ico { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
+.ico-lg { width: 36px; height: 36px; color: var(--ink-2); flex: none; }
+
+/* -- tables -- */
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+th { font-weight: 500; color: var(--ink-2); font-size: 0.82rem; white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody tr:hover { background: var(--surface-2); }
+th button { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+th[aria-sort] button { color: var(--ink); font-weight: 600; }
+.devcell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.devcell .n { font-weight: 500; }
+.devcell .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.scroll-x { overflow-x: auto; }
+
+/* -- status -- */
+.sev { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.sev svg { width: 13px; height: 13px; flex: none; }
+.sev.high svg { fill: var(--critical); }
+.sev.warn svg { fill: var(--warning); }
+.sev.info svg { fill: var(--ink-3); }
+.grade { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.grade .g-dot { width: 10px; height: 10px; border-radius: 3px; }
+.g-good .g-dot { background: var(--good); }
+.g-fair .g-dot { background: var(--warning); }
+.g-poor .g-dot { background: var(--critical); }
+.g-none .g-dot { background: var(--axis); }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter > div { height: 8px; border-radius: 4px; }
+.g-good .meter { background: var(--good-track); } .g-good .meter > div { background: var(--good); }
+.g-fair .meter { background: var(--warning-track); } .g-fair .meter > div { background: var(--warning); }
+.g-poor .meter { background: var(--critical-track); } .g-poor .meter > div { background: var(--critical); }
+.conf .meter { background: var(--s1-track); } .conf .meter > div { background: var(--s1); }
+.risk { font-size: 0.75rem; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+.risk.high { background: var(--critical-track); }
+.risk.medium { background: var(--warning-track); }
+
+/* -- alerts -- */
+ul.alerts { list-style: none; margin: 0; padding: 0; }
+ul.alerts li { padding: 12px 0; border-bottom: 1px solid var(--grid); display: grid; gap: 3px; }
+ul.alerts li:last-child { border-bottom: 0; }
+.a-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.a-title { font-weight: 600; }
+.a-why { color: var(--ink-2); font-size: 0.88rem; }
+.a-why b { font-weight: 600; color: var(--ink); }
+
+/* -- feed -- */
+ul.feed { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; }
+ul.feed li { display: grid; grid-template-columns: 104px minmax(110px, 180px) 100px minmax(0, 1fr); gap: 10px; padding: 7px 6px; border-bottom: 1px solid var(--grid); align-items: baseline; }
+ul.feed .f-time { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+ul.feed .f-dev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.feed .f-kind { color: var(--ink-2); font-size: 0.82rem; }
+ul.feed .f-what { overflow-wrap: anywhere; }
+ul.feed .f-what .muted { font-size: 0.84rem; }
+
+/* -- device page -- */
+.dev-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.dev-head .titles { flex: 1; min-width: 220px; }
+.dev-head .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.edit-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.edit-row input[type=text] { min-width: 220px; }
+.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch input { width: 18px; height: 18px; accent-color: var(--s1); }
+.msg { font-size: 0.86rem; }
+.msg.ok { color: var(--good-ink); }
+.msg.bad { color: var(--critical); }
+details summary { cursor: pointer; color: var(--accent-ink); }
+.reasons { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 0.88rem; }
+.score-card { display: grid; gap: 6px; }
+.score-big { font-size: 2rem; font-weight: 600; line-height: 1; }
+.pgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.pgrid .card + .card { margin-top: 0; }
+.digest-lead { font-size: 1.1rem; }
+.delta { color: var(--ink-2); }
+pre.plain { white-space: pre-wrap; font-size: 0.85rem; background: var(--surface-2); padding: 12px; border-radius: 8px; }
+
+@media (max-width: 720px) {
+  main { padding: 14px 12px 32px; }
+  .top-in { padding: 8px 12px; gap: 8px; }
+  .tile .value { font-size: 1.7rem; }
+  .col-maker, .col-seen, .col-kind { display: none; }
+  ul.feed li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  ul.feed .f-kind { white-space: nowrap; }
+  .netpick label { display: none; }
+  ul.feed .f-kind { text-align: right; }
+  ul.feed .f-what { grid-column: 1 / -1; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .bar-fill, .meter > div { background: CanvasText; }
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>whats<span>running</span></h1>
-  <div class="meta" id="meta">connecting…</div>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#/overview"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>whatsrunning</a>
+    <span class="spacer"></span>
+    <div class="netpick"><label for="net">Network</label><select id="net"></select></div>
+    <span class="pill" id="status"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Views">
+    <a href="#/overview" data-view="overview">Overview</a>
+    <a href="#/devices" data-view="devices">Devices</a>
+    <a href="#/feed" data-view="feed">Live feed</a>
+    <a href="#/alerts" data-view="alerts">Alerts<span class="count hide" id="alert-count"></span></a>
+    <a href="#/privacy" data-view="privacy">Privacy</a>
+    <a href="#/digest" data-view="digest">Weekly digest</a>
+  </nav>
 </header>
-<main id="main"><div class="empty">Waiting for data…</div></main>
+<div class="demo-banner hide" id="demo-banner"><div><strong>Demo data.</strong> Everything here is made up so you can try the dashboard; nothing comes from your network.</div></div>
+<div class="err-banner hide" id="err-banner" role="status"><div id="err-text"></div></div>
+<main id="view" tabindex="-1"></main>
+<footer>whatsrunning shows metadata — which devices talk to which services, when, and how much. It never sees page contents, messages or passwords. Everything stays on this computer.</footer>
+<div class="tip hide" id="tip" role="tooltip"></div>
+<script nonce="__CSP_NONCE__">
+'use strict';
+(function () {
+  // Every string that comes from the API started life on a device on the
+  // network, so it is untrusted: it only ever reaches the page as text
+  // (textContent / text nodes / attribute values from a fixed allow-list).
 
-<script>
-const COLORS = {
-  ads: "#d29922", tracking: "#ff7b72", telemetry: "#db61a2", analytics: "#e3b341",
-  social: "#58a6ff", video: "#3fb950", audio: "#2ea043", cdn: "#6e7681",
-  cloud: "#8b949e", updates: "#39c5cf", services: "#a5d6ff", comms: "#bc8cff",
-  connectivity: "#484f58", other: "#30363d"
-};
-const HIGH = new Set(["high"]);
+  // ---------------------------------------------------------------- DOM helpers
+  const ATTRS = /^(class|id|title|type|value|placeholder|role|tabindex|for|name|min|max|maxlength|autocomplete|list|scope|colspan|datetime|hidden|disabled|checked|spellcheck|aria-[a-z-]+|data-[a-z-]+)$/;
+  const SVG_ATTRS = /^(viewBox|width|height|x|y|x1|x2|y1|y2|cx|cy|r|rx|d|points|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|text-anchor|dominant-baseline|class|transform|role|tabindex|focusable|aria-[a-z-]+|pointer-events)$/;
+  const SVGNS = 'http://www.w3.org/2000/svg';
 
-// Names come from devices on the network (DNS queries, TLS SNI, reverse DNS),
-// so treat every string as untrusted: escape before it touches innerHTML.
-function esc(v) {
-  return String(v ?? "").replace(/[&<>"']/g, c =>
-    ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-}
-function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
-
-function human(n) {
-  const u = ["B","KB","MB","GB","TB"]; let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i === 0 ? n : n.toFixed(1)) + u[i];
-}
-function elapsed(started) {
-  if (!started) return null;
-  let s = Math.floor(Date.now()/1000 - started);
-  const h = Math.floor(s/3600); s -= h*3600;
-  const m = Math.floor(s/60); s -= m*60;
-  return (h? h+":" : "") + String(m).padStart(h?2:1,"0") + ":" + String(s).padStart(2,"0");
-}
-
-function render(data) {
-  const live = !!data.started;
-  const el = elapsed(data.started);
-  document.getElementById("meta").innerHTML =
-    (live ? `<b>live</b> · ${el} elapsed · <b>${(data.packets||0).toLocaleString()}</b> packets · ` : "showing <b>stored</b> data · ")
-    + `<b>${num(data.device_count)}</b> devices`;
-
-  const main = document.getElementById("main");
-  if (!data.devices || !data.devices.length) {
-    main.innerHTML = '<div class="empty">No devices with traffic yet.</div>';
-    return;
+  function setProps(el, props, allowed) {
+    for (const k of Object.keys(props)) {
+      const v = props[k];
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'text') el.textContent = String(v);
+      else if (k === 'on') { for (const ev of Object.keys(v)) el.addEventListener(ev, v[ev]); }
+      else if (k === 'href') el.setAttribute('href', safeHref(v));
+      else if (allowed.test(k)) el.setAttribute(k, v === true ? '' : String(v));
+      else throw new Error('attribute not allowed: ' + k);
+    }
   }
-  const alertsHtml = (data.alerts && data.alerts.length)
-    ? '<div class="alerts">' + data.alerts.slice(0, 6).map(a => {
-        const hot = a.kind === "new_country" ? " hot" : "";
-        const icon = a.kind === "new_country" ? "🌍" : (a.kind === "new_device" ? "➕" : "•");
-        return `<div class="alert${hot}">${icon} <b>${esc(a.name)}</b> ${esc(a.text)}</div>`;
-      }).join("") + "</div>"
-    : "";
-  main.innerHTML = alertsHtml + data.devices.map(dev => {
-    const bar = dev.breakdown.map(b =>
-      `<span style="width:${num(b.pct)}%;background:${COLORS[b.category]||COLORS.other}" title="${esc(b.label)} ${num(b.pct)}%"></span>`
-    ).join("");
-    const legend = dev.breakdown.map(b => {
-      const hot = HIGH.has(b.risk) ? " hot" : "";
-      return `<span class="${hot.trim()}"><span class="dot" style="background:${COLORS[b.category]||COLORS.other}"></span>${esc(b.label)} ${num(b.pct)}%</span>`;
-    }).join("");
-    const rows = dev.top.map(t => {
-      const tag = t.known ? `${esc(t.company)} · ${esc(t.category)}` : "unclassified";
-      const hot = HIGH.has(t.risk) ? ' <span class="hot">!</span>' : "";
-      return `<tr><td class="count">${num(t.count)}×</td><td class="host">${esc(t.name)}</td><td class="tag">${tag}${hot}</td></tr>`;
-    }).join("");
-    return `<div class="card">
-      <div class="devhead">
-        <div><span class="name">${esc(dev.name)}</span><span class="ip">${esc(dev.ip)}</span></div>
-        <div class="traffic">↑<b>${human(num(dev.bytes_up))}</b> ↓<b>${human(num(dev.bytes_down))}</b></div>
-      </div>
-      <div class="bar">${bar}</div>
-      <div class="legend">${legend}</div>
-      <table>${rows}</table>
-      ${dev.countries && dev.countries.length ? `<div class="countries">🌍 ${dev.countries.map(c => esc(c.name)).join(", ")}</div>` : ""}
-    </div>`;
-  }).join("") + '<div class="foot">Contents stay encrypted — these are names and volumes only. Auto-refreshes every 2s.</div>';
-}
-
-async function tick() {
-  try {
-    const r = await fetch("/api/stats", {cache: "no-store"});
-    render(await r.json());
-  } catch (e) {
-    document.getElementById("meta").textContent = "disconnected — is whatsrunning still running?";
+  function append(el) {   // append(el, child, [children], ...) — strings become text nodes
+    for (const k of Array.prototype.slice.call(arguments, 1).flat(Infinity)) {
+      if (k === null || k === undefined || k === false) continue;
+      el.appendChild(k instanceof Node ? k : document.createTextNode(String(k)));
+    }
+    return el;
   }
-}
-tick();
-setInterval(tick, 2000);
+  function h(tag, props) {
+    const el = document.createElement(tag);
+    if (props) setProps(el, props, ATTRS);
+    return append(el, Array.prototype.slice.call(arguments, 2));
+  }
+  function s(tag, props) {
+    const el = document.createElementNS(SVGNS, tag);
+    if (props) setProps(el, props, SVG_ATTRS);
+    return append(el, Array.prototype.slice.call(arguments, 2));
+  }
+  function safeHref(v) { v = String(v); return /^#\/[\w/%.:@-]*$/.test(v) ? v : '#/'; }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  function fill(el) { clear(el); return append(el, Array.prototype.slice.call(arguments, 1)); }
+  const $ = (id) => document.getElementById(id);
+  function devHref(id) { return '#/device/' + encodeURIComponent(id); }
+
+  // ---------------------------------------------------------------- formatting
+  const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    let i = 0;
+    while (Math.abs(n) >= 1024 && i < UNITS.length - 1) { n /= 1024; i++; }
+    const v = i === 0 ? Math.round(n) : (Math.abs(n) >= 100 ? Math.round(n) : n.toFixed(1));
+    return v + ' ' + UNITS[i];
+  }
+  function fmtMin(m) {
+    m = Math.round(Number(m) || 0);
+    if (m < 60) return m + ' min';
+    const hh = Math.floor(m / 60), mm = m % 60;
+    return hh + ' h' + (mm ? ' ' + String(mm).padStart(2, '0') + ' min' : '');
+  }
+  function fmtAgo(ts) {
+    if (!ts) return 'never';
+    const d = Date.now() / 1000 - ts;
+    if (d < 45) return 'just now';
+    if (d < 3600) return Math.round(d / 60) + ' min ago';
+    if (d < 86400) return Math.round(d / 3600) + ' h ago';
+    const days = Math.round(d / 86400);
+    return days + (days === 1 ? ' day ago' : ' days ago');
+  }
+  const F_CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+  const F_SEC = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const F_DAY = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const F_WD = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+  const F_WDD = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' });
+  const F_FULL = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function isToday(ts) { return new Date(ts * 1000).toDateString() === new Date().toDateString(); }
+  function fmtWhen(ts) { return ts ? (isToday(ts) ? 'today ' + F_CLOCK.format(ts * 1000) : F_FULL.format(ts * 1000)) : '—'; }
+  function fmtDate(ts) { return ts ? F_DAY.format(ts * 1000) : '—'; }
+  function pct(n) { return Math.round(Number(n) || 0) + '%'; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  function cap(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+
+  const KIND_LABELS = { phone: 'Phone', tablet: 'Tablet', laptop: 'Laptop', computer: 'Computer', tv: 'TV / streamer',
+    speaker: 'Speaker', camera: 'Camera', printer: 'Printer', console: 'Game console', iot: 'Smart-home device',
+    router: 'Router / Wi-Fi', watch: 'Watch', nas: 'Network storage' };
+  function makerText(d) { const m = d.maker || d.vendor || ''; return /^randomized/i.test(m) ? 'Private Wi-Fi address' : m; }
+  function kindLabel(k) { return KIND_LABELS[k] || (k ? cap(k) : 'Unknown type'); }
+  const CAT_LABELS = { video: 'Video', audio: 'Audio', tracking: 'Tracking', ads: 'Ads', telemetry: 'Telemetry',
+    analytics: 'Analytics', cdn: 'CDN', cloud: 'Cloud', services: 'Services', social: 'Social', comms: 'Messaging & calls',
+    gaming: 'Gaming', updates: 'Updates', connectivity: 'Connectivity checks', other: 'Unlabeled' };
+  function catLabel(c) { return CAT_LABELS[c] || cap(c); }
+  const SEV = { high: 'High', warn: 'Warning', info: 'Info' };
+
+  // ---------------------------------------------------------------- icons (fixed shapes, no data)
+  const ICONS = {
+    phone: [['rect', { x: 7, y: 2, width: 10, height: 20, rx: 2 }], ['path', { d: 'M11 18h2' }]],
+    tablet: [['rect', { x: 4, y: 2, width: 16, height: 20, rx: 2 }], ['path', { d: 'M11 18h2' }]],
+    laptop: [['rect', { x: 4, y: 5, width: 16, height: 11, rx: 1 }], ['path', { d: 'M2 19h20' }]],
+    computer: [['rect', { x: 3, y: 4, width: 18, height: 12, rx: 1 }], ['path', { d: 'M8 20h8M12 16v4' }]],
+    tv: [['rect', { x: 2, y: 5, width: 20, height: 13, rx: 1 }], ['path', { d: 'M8 21h8' }]],
+    speaker: [['rect', { x: 6, y: 2, width: 12, height: 20, rx: 2 }], ['circle', { cx: 12, cy: 14, r: 3 }], ['circle', { cx: 12, cy: 7, r: 1 }]],
+    camera: [['circle', { cx: 12, cy: 10, r: 6 }], ['circle', { cx: 12, cy: 10, r: 2 }], ['path', { d: 'M8 21h8M12 16v5' }]],
+    printer: [['path', { d: 'M6 9V3h12v6' }], ['rect', { x: 3, y: 9, width: 18, height: 8, rx: 1 }], ['rect', { x: 7, y: 14, width: 10, height: 7 }]],
+    console: [['rect', { x: 2, y: 7, width: 20, height: 11, rx: 5 }], ['path', { d: 'M7 12.5h3M8.5 11v3M15.5 12h.01M17.5 14h.01' }]],
+    iot: [['path', { d: 'M9 3v5M15 3v5M12 15v6' }], ['rect', { x: 6, y: 8, width: 12, height: 7, rx: 2 }]],
+    router: [['rect', { x: 3, y: 13, width: 18, height: 7, rx: 1 }], ['path', { d: 'M7 13 5 6M17 13l2-7M7 16.5h.01' }]],
+    watch: [['rect', { x: 7, y: 6, width: 10, height: 12, rx: 2 }], ['path', { d: 'M9 6l1-4h4l1 4M9 18l1 4h4l1-4' }]],
+    nas: [['rect', { x: 5, y: 3, width: 14, height: 18, rx: 1 }], ['path', { d: 'M5 9h14M5 15h14' }]],
+    unknown: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01' }]],
+  };
+  function icon(kind, cls) {
+    const parts = ICONS[kind] || ICONS.unknown;
+    return s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.75,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: cls || 'ico', 'aria-hidden': 'true' },
+    parts.map((p) => s(p[0], p[1])));
+  }
+  function sevBadge(sev) {
+    const shape = sev === 'high' ? s('path', { d: 'M7 0.5 13.5 7 7 13.5 0.5 7z' })
+      : sev === 'warn' ? s('path', { d: 'M7 1 13.5 13H0.5z' }) : s('circle', { cx: 7, cy: 7, r: 6 });
+    return h('span', { class: 'sev ' + (SEV[sev] ? sev : 'info') },
+      s('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, shape), SEV[sev] || 'Info');
+  }
+  function gradeClass(g) { return g === 'good' ? 'g-good' : g === 'fair' ? 'g-fair' : g === 'poor' ? 'g-poor' : 'g-none'; }
+  function gradeBadge(score, grade) {
+    const has = score !== null && score !== undefined;
+    return h('span', { class: 'grade ' + gradeClass(has ? grade : null) }, h('span', { class: 'g-dot', 'aria-hidden': 'true' }),
+      has ? score + ' · ' + grade : 'not enough data');
+  }
+  function meter(fraction, label) {
+    const inner = h('div');
+    inner.style.width = Math.max(0, Math.min(100, fraction * 100)) + '%';
+    return h('div', { class: 'meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100,
+      'aria-valuenow': Math.round(fraction * 100), 'aria-label': label }, inner);
+  }
+  function riskTag(risk) {
+    if (risk === 'high') return h('span', { class: 'risk high' }, 'high privacy risk');
+    if (risk === 'medium') return h('span', { class: 'risk medium' }, 'some privacy risk');
+    return null;
+  }
+
+  // ---------------------------------------------------------------- state & API
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('whatsrunning.' + k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('whatsrunning.' + k, v); } catch (e) { /* private mode */ } },
+  };
+  const state = { networks: [], current: null, selected: null, live: false, demo: false,
+    devices: [], byId: new Map(), lastOk: 0 };
+
+  function netParam() { return state.selected && state.selected !== state.current ? state.selected : null; }
+  function viewingLive() { return state.live && !netParam(); }
+
+  async function api(path, params) {
+    const u = new URL(path, location.origin);
+    const n = netParam();
+    if (n && path !== '/api/networks') u.searchParams.set('network', n);
+    for (const k of Object.keys(params || {})) {
+      const v = params[k];
+      if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v));
+    }
+    const r = await fetch(u.toString(), { headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' });
+    if (!r.ok) throw new Error('the dashboard server answered ' + r.status);
+    return r.json();
+  }
+  async function post(path, body) {
+    const r = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* not JSON */ }
+    if (!r.ok) throw new Error(j.error || ('the dashboard server answered ' + r.status));
+    return j;
+  }
+  async function loadDevices() {
+    const st = await api('/api/stats');
+    state.devices = Array.isArray(st.devices) ? st.devices : [];
+    state.byId = new Map();
+    for (const d of state.devices) { d.key = d.id || d.ip; state.byId.set(d.key, d); }
+    return st;
+  }
+  function devName(id, fallback) {
+    const d = state.byId.get(id);
+    return (d && d.name) || fallback || id || 'unknown device';
+  }
+  function devLink(id, fallback) {
+    if (!id) return h('span', { text: fallback || 'unknown device' });
+    return h('a', { href: devHref(id), text: devName(id, fallback) });
+  }
+
+  // ---------------------------------------------------------------- tooltip
+  const tip = $('tip');
+  function showTip(x, y, nodes) {
+    fill(tip, nodes);
+    tip.classList.remove('hide');
+    const r = tip.getBoundingClientRect();
+    let left = x + 14, top = y + 14;
+    if (left + r.width > window.innerWidth - 8) left = x - r.width - 14;
+    if (top + r.height > window.innerHeight - 8) top = y - r.height - 14;
+    tip.style.left = Math.max(8, left) + 'px';
+    tip.style.top = Math.max(8, top) + 'px';
+  }
+  function hideTip() { tip.classList.add('hide'); }
+
+  // ---------------------------------------------------------------- charts
+  function byteTicks(max) {
+    if (!(max > 0)) max = 1024;
+    let u = 1, i = 0;
+    while (max / (u * 1024) >= 1 && i < UNITS.length - 1) { u *= 1024; i++; }
+    const v = max / u, raw = v / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const f = raw / mag, step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+    const top = Math.ceil(v / step - 1e-9) * step, ticks = [];
+    for (let t = 0; t <= top + step / 2; t += step) ticks.push(t * u);
+    const label = (t) => { const x = t / u; return (x === 0 ? '0' : (Number.isInteger(x) ? x : x.toFixed(1)) + ' ' + UNITS[i]); };
+    return { ticks: ticks, top: top * u, label: label };
+  }
+  const STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+  function timeTicks(t0, t1, width) {
+    const want = Math.max(2, Math.floor(width / 84));
+    const step = STEPS.find((st) => (t1 - t0) / st <= want) || 604800;
+    const off = -new Date(t0 * 1000).getTimezoneOffset() * 60;
+    const out = [];
+    for (let t = Math.ceil((t0 + off) / step) * step - off; t <= t1; t += step) {
+      const d = new Date(t * 1000);
+      const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+      out.push({ t: t, label: step >= 86400 ? F_WDD.format(d) : midnight ? F_WD.format(d) : F_CLOCK.format(d) });
+    }
+    return out;
+  }
+  function bucketWords(sec) {
+    return sec <= 60 ? 'per minute' : sec < 3600 ? 'per ' + Math.round(sec / 60) + ' minutes'
+      : sec === 3600 ? 'per hour' : 'per ' + Math.round(sec / 3600) + ' hours';
+  }
+  const SERIES = [
+    { key: 'bytes_down', label: 'Download', cls: 's1', area: true },
+    { key: 'bytes_up', label: 'Upload', cls: 's2' },
+  ];
+  function legend() {
+    return h('div', { class: 'legend' }, SERIES.map((sr) =>
+      h('span', null, h('i', { class: 'key ' + sr.cls, 'aria-hidden': 'true' }), sr.label)));
+  }
+
+  // A time chart: download & upload per bucket. host._cfg keeps the data so a
+  // resize can redraw. Tooltip + crosshair on pointer and keyboard; a table twin.
+  function timeChart(host, cfg) { host._cfg = cfg; drawTimeChart(host); }
+  function drawTimeChart(host) {
+    const cfg = host._cfg;
+    if (!cfg) return;
+    hideTip();
+    clear(host);
+    let pts = cfg.points || [];
+    // the bucket still filling up would read as a sudden drop; leave it out
+    // (except per-minute, where it's only the current minute)
+    if (pts.length > 1 && cfg.bucket > 60 && pts[pts.length - 1].ts + cfg.bucket > Date.now() / 1000) pts = pts.slice(0, -1);
+    const W = Math.max(280, Math.floor(host.clientWidth || 640)), H = cfg.height || 230;
+    const total = pts.reduce((a, p) => a + (p.bytes_up || 0) + (p.bytes_down || 0), 0);
+    if (!pts.length || !total) {
+      const e = h('div', { class: 'empty chart-empty', text: cfg.empty || 'No traffic recorded in this period.' });
+      e.style.height = H + 'px';
+      host.appendChild(e);
+      return;
+    }
+    const m = { l: 58, r: 14, t: 10, b: 26 };
+    const bucket = cfg.bucket || 60;
+    const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts + bucket;
+    let max = 0;
+    for (const p of pts) for (const sr of SERIES) max = Math.max(max, p[sr.key] || 0);
+    const yt = byteTicks(max);
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const x = (t) => m.l + (t - t0) / (t1 - t0) * pw;
+    const y = (v) => m.t + (1 - v / yt.top) * ph;
+    const px = (p) => x(p.ts + bucket / 2);
+    const svg = s('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, role: 'img',
+      'aria-label': cfg.label + '. Peak ' + fmtBytes(max) + ' ' + bucketWords(bucket) + '.' });
+    for (const t of yt.ticks) {
+      svg.appendChild(s('line', { class: t === 0 ? 'axis' : 'grid', x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }));
+      svg.appendChild(s('text', { class: 'tick', x: m.l - 8, y: y(t), 'text-anchor': 'end', 'dominant-baseline': 'middle', text: yt.label(t) }));
+    }
+    for (const tk of timeTicks(t0, t1, pw)) {
+      svg.appendChild(s('text', { class: 'tick', x: x(tk.t), y: H - 6, 'text-anchor': 'middle', text: tk.label }));
+    }
+    for (const sr of SERIES.slice().reverse()) {
+      let d = '';
+      pts.forEach((p, i) => { d += (i ? 'L' : 'M') + px(p).toFixed(1) + ' ' + y(p[sr.key] || 0).toFixed(1); });
+      if (sr.area) {
+        const base = y(0).toFixed(1);
+        svg.appendChild(s('path', { class: 'area ' + sr.cls, d: d + 'L' + px(pts[pts.length - 1]).toFixed(1) + ' ' + base + 'L' + px(pts[0]).toFixed(1) + ' ' + base + 'Z' }));
+      }
+      svg.appendChild(s('path', { class: 'line ' + sr.cls, d: d }));
+    }
+    const cross = s('line', { class: 'cross hide', y1: m.t, y2: m.t + ph, x1: 0, x2: 0 });
+    const dots = SERIES.map((sr) => s('circle', { class: 'dot hide ' + sr.cls, r: 4, cx: 0, cy: 0 }));
+    svg.appendChild(cross);
+    dots.forEach((d) => svg.appendChild(d));
+    const hit = s('rect', { class: 'hit', x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent', tabindex: 0,
+      role: 'slider', 'aria-label': cfg.label + ' — use the arrow keys to read values', 'aria-valuemin': 0,
+      'aria-valuemax': pts.length - 1, 'aria-valuenow': pts.length - 1 });
+    svg.appendChild(hit);
+    host.appendChild(svg);
+    let cur = pts.length - 1;
+    function show(i, cx, cy) {
+      cur = Math.max(0, Math.min(pts.length - 1, i));
+      const p = pts[cur], xx = px(p);
+      cross.setAttribute('x1', xx); cross.setAttribute('x2', xx); cross.setAttribute('class', 'cross');
+      SERIES.forEach((sr, k) => {
+        dots[k].setAttribute('cx', xx); dots[k].setAttribute('cy', y(p[sr.key] || 0));
+        dots[k].setAttribute('class', 'dot ' + sr.cls);
+      });
+      hit.setAttribute('aria-valuenow', cur);
+      const head = bucket < 86400 ? F_FULL.format(p.ts * 1000) + ' – ' + F_CLOCK.format((p.ts + bucket) * 1000) : fmtDate(p.ts);
+      const rows = SERIES.map((sr) => h('div', { class: 't-row' }, h('i', { class: 'key ' + sr.cls, 'aria-hidden': 'true' }),
+        h('strong', { text: fmtBytes(p[sr.key] || 0) }), h('span', { class: 'l', text: sr.label })));
+      if (cx === undefined) {
+        const r = svg.getBoundingClientRect();
+        cx = r.left + xx * r.width / W; cy = r.top + m.t * r.height / H;
+      }
+      showTip(cx, cy, [h('div', { class: 't-head', text: head })].concat(rows));
+      hit.setAttribute('aria-valuetext', head + ': download ' + fmtBytes(p.bytes_down) + ', upload ' + fmtBytes(p.bytes_up));
+    }
+    function off() {
+      cross.setAttribute('class', 'cross hide');
+      dots.forEach((d, k) => d.setAttribute('class', 'dot hide ' + SERIES[k].cls));
+      hideTip();
+    }
+    hit.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect();
+      const xx = (e.clientX - r.left) * W / r.width;
+      show(Math.floor((xx - m.l) / pw * (t1 - t0) / bucket), e.clientX, e.clientY);
+    });
+    hit.addEventListener('pointerleave', off);
+    hit.addEventListener('blur', off);
+    hit.addEventListener('focus', () => show(cur));
+    hit.addEventListener('keydown', (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: -10, PageDown: 10 }[e.key];
+      if (e.key === 'Home') { show(0); e.preventDefault(); } else if (e.key === 'End') { show(pts.length - 1); e.preventDefault(); } else if (step) { show(cur + step); e.preventDefault(); } else if (e.key === 'Escape') off();
+    });
+  }
+  function chartTable(points, bucket) {
+    const rows = points.filter((p) => p.bytes_up || p.bytes_down).slice(-400).reverse();
+    if (!rows.length) return h('div', { class: 'empty', text: 'No traffic in this period.' });
+    return h('div', { class: 'tablewrap' }, h('table', null,
+      h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'From' }), h('th', { scope: 'col', class: 'r', text: 'Download' }), h('th', { scope: 'col', class: 'r', text: 'Upload' }))),
+      h('tbody', null, rows.map((p) => h('tr', null, h('td', { text: bucket < 86400 ? F_FULL.format(p.ts * 1000) : fmtDate(p.ts) }),
+        h('td', { class: 'r', text: fmtBytes(p.bytes_down) }), h('td', { class: 'r', text: fmtBytes(p.bytes_up) }))))));
+  }
+  // chart + legend + "show as table": returns {el, update(points, bucket, label)}
+  function trafficPanel(emptyText) {
+    const host = h('div', { class: 'chart-host' });
+    const tbl = h('div', { class: 'hide' });
+    let last = null;
+    const btn = h('button', { class: 'btn link table-toggle', type: 'button', 'aria-expanded': 'false', text: 'Show as table',
+      on: { click: () => {
+        const open = tbl.classList.toggle('hide') === false;
+        btn.setAttribute('aria-expanded', String(open));
+        btn.textContent = open ? 'Hide table' : 'Show as table';
+        if (open && last) fill(tbl, chartTable(last.points, last.bucket));
+      } } });
+    return {
+      el: h('div', null, host, btn, tbl),
+      update(points, bucket, label) {
+        last = { points: points, bucket: bucket };
+        timeChart(host, { points: points, bucket: bucket, label: label, empty: emptyText });
+        if (!tbl.classList.contains('hide')) fill(tbl, chartTable(points, bucket));
+      },
+    };
+  }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => document.querySelectorAll('.chart-host').forEach(drawTimeChart), 150);
+  });
+
+  // ranked bars (HTML): items [{name|node, value, sub, title}]
+  function barList(items, fmt, emptyText) {
+    if (!items.length) return h('div', { class: 'empty', text: emptyText || 'Nothing yet.' });
+    const max = Math.max.apply(null, items.map((i) => i.value || 0)) || 1;
+    return h('ul', { class: 'bars' }, items.map((it) => {
+      const fillEl = h('div', { class: 'bar-fill' });
+      fillEl.style.width = Math.max(0.5, (it.value || 0) / max * 100) + '%';
+      return h('li', { title: it.title || null },
+        h('div', { class: 'b-name' }, it.icon || null, it.node || h('span', { text: it.name })),
+        h('div', { class: 'b-val', text: fmt(it.value) }),
+        h('div', { class: 'b-track', 'aria-hidden': 'true' }, fillEl),
+        it.sub ? h('div', { class: 'b-sub', text: it.sub }) : null);
+    }));
+  }
+  function seg(options, value, onChange, label) {
+    const wrap = h('div', { class: 'seg', role: 'group', 'aria-label': label });
+    for (const o of options) {
+      wrap.appendChild(h('button', { type: 'button', 'aria-pressed': String(o.value === value), text: o.label,
+        on: { click: () => {
+          wrap.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+          wrap.querySelector('button:nth-child(' + (options.indexOf(o) + 1) + ')').setAttribute('aria-pressed', 'true');
+          onChange(o.value);
+        } } }));
+    }
+    return wrap;
+  }
+  const RANGES = { '1h': { since: 3600, bucket: 60, words: 'the last hour' },
+    '24h': { since: 86400, bucket: 600, words: 'the last 24 hours' },
+    '7d': { since: 7 * 86400, bucket: 3600, words: 'the last 7 days' } };
+  const RANGE_OPTS = [{ value: '1h', label: '1 hour' }, { value: '24h', label: '24 hours' }, { value: '7d', label: '7 days' }];
+  function card(title, sub, right) {
+    const body = h('div');
+    const el = h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: title }),
+      sub ? h('span', { class: 'sub', text: sub }) : null, h('span', { class: 'spacer' }), right || null), body);
+    return { el: el, body: body };
+  }
+  function alertItem(a, withDevice) {
+    return h('li', null,
+      h('div', { class: 'a-top' }, sevBadge(a.severity), h('span', { class: 'a-title', text: a.title || cap(String(a.kind || 'alert').replace(/_/g, ' ')) }),
+        h('span', { class: 'muted small', title: fmtWhen(a.ts) }, fmtAgo(a.ts))),
+      h('div', null, withDevice ? [devLink(a.mac, a.name), ' '] : null, h('span', { text: a.summary || a.text || '' })),
+      a.why ? h('div', { class: 'a-why' }, h('b', null, 'Why it matters: '), h('span', { text: a.why })) : null);
+  }
+
+  // ---------------------------------------------------------------- views
+  const views = {};
+
+  views.overview = {
+    fast: true,
+    mount(root) {
+      this.range = store.get('range.home', '24h');
+      if (!RANGES[this.range]) this.range = '24h';
+      this.tiles = h('div', { class: 'tiles' });
+      this.traffic = trafficPanel('No traffic recorded in this period.');
+      const tc = card('Traffic in your home', null, h('div', { class: 'controls' },
+        legend(), seg(RANGE_OPTS, this.range, (v) => { this.range = v; store.set('range.home', v); this.refresh(0, true); }, 'Time range')));
+      this.trafficSub = h('p', { class: 'muted small' });
+      tc.body.appendChild(this.traffic.el);
+      tc.el.insertBefore(this.trafficSub, tc.body);
+      const dc = card('Busiest devices today', null, h('a', { href: '#/devices', text: 'All devices' }));
+      const ac = card('Apps in use today', 'estimated active time');
+      const lc = card('Latest alerts', null, h('a', { href: '#/alerts', text: 'All alerts' }));
+      this.topDev = dc.body; this.topApps = ac.body; this.latest = lc.body;
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'What’s happening at home' }),
+        this.headSub = h('p', { class: 'muted' }))), this.tiles, tc.el, h('div', { class: 'grid' }, dc.el, ac.el), lc.el);
+    },
+    async refresh(tick, rangeOnly) {
+      const r = RANGES[this.range];
+      const now = Date.now() / 1000;
+      const [ov, hh] = await Promise.all([rangeOnly ? null : api('/api/overview'),
+        api('/api/household', { since: Math.floor(now - r.since), bucket: r.bucket })]);
+      this.traffic.update(hh.points || [], hh.bucket || r.bucket, 'Household traffic over ' + r.words);
+      this.trafficSub.textContent = 'Download and upload across every device, ' + bucketWords(hh.bucket || r.bucket) + ', over ' + r.words + '.';
+      if (!ov) return;
+      if (tick % 5 === 0 || !state.devices.length) await loadDevices();
+      this.headSub.textContent = (ov.device_count ? plural(ov.device_count, 'device') + ' on this network' : 'No devices recorded yet') +
+        (viewingLive() ? ' · watching live' : ' · from stored data');
+      const delta = ov.bytes_yesterday_by_now ? Math.round((ov.bytes_today / ov.bytes_yesterday_by_now - 1) * 100) : null;
+      const att = ov.alerts.attention;
+      fill(this.tiles,
+        h('div', { class: 'card tile' }, h('div', { class: 'label', text: 'Devices' }), h('div', { class: 'value', text: String(ov.device_count) }),
+          h('div', { class: 'note', text: ov.active_today + ' active today' })),
+        h('div', { class: 'card tile' }, h('div', { class: 'label', text: 'Traffic today' }), h('div', { class: 'value', text: fmtBytes(ov.bytes_today) }),
+          h('div', { class: 'note' }, '↓ ' + fmtBytes(ov.bytes_down_today) + ' down · ↑ ' + fmtBytes(ov.bytes_up_today) + ' up',
+            delta === null ? null : h('span', { class: 'delta' }, ' · ' + (delta >= 0 ? '+' : '') + delta + '% vs. yesterday by now'))),
+        h('div', { class: 'card tile' }, h('div', { class: 'label', text: 'Alerts needing attention' }),
+          h('a', { class: 'value', href: '#/alerts', text: String(att) }),
+          h('div', { class: 'note' }, att ? [sevBadge((ov.alerts.by_severity.high || 0) ? 'high' : 'warn'), ' in the last 7 days'] : 'Nothing worrying in the last 7 days')));
+      fill(this.topDev, barList(ov.top_devices.map((d) => ({ node: devLink(d.id, d.name), icon: icon(d.kind), value: d.bytes,
+        title: '↓ ' + fmtBytes(d.bytes_down) + ' · ↑ ' + fmtBytes(d.bytes_up) })), fmtBytes, 'No traffic yet today.'));
+      fill(this.topApps, barList(ov.top_apps.map((a) => ({ name: a.app, value: a.minutes,
+        sub: catLabel(a.category) + ' · on ' + a.devices.map((d) => devName(d.id, d.name)).join(', ') })), fmtMin,
+      'No app use recognized yet today. Apps are recognized from the services a device contacts.'));
+      fill(this.latest, ov.alerts.latest.length ? h('ul', { class: 'alerts' }, ov.alerts.latest.map((a) => alertItem(a, true)))
+        : h('div', { class: 'empty', text: 'No alerts in the last 7 days.' }));
+    },
+  };
+
+  views.devices = {
+    fast: true,
+    mount(root) {
+      this.sort = store.get('devices.sort', 'traffic');
+      this.dir = store.get('devices.dir', 'desc');
+      this.q = ''; this.group = ''; this.kind = ''; this.trusted = '';
+      this.privacy = new Map();
+      const onInput = () => this.render();
+      this.search = h('input', { type: 'search', placeholder: 'Search name, maker, address…', 'aria-label': 'Search devices', on: { input: (e) => { this.q = e.target.value.toLowerCase(); onInput(); } } });
+      this.groupSel = h('select', { 'aria-label': 'Group', on: { change: (e) => { this.group = e.target.value; onInput(); } } });
+      this.kindSel = h('select', { 'aria-label': 'Type', on: { change: (e) => { this.kind = e.target.value; onInput(); } } });
+      this.trustSel = h('select', { 'aria-label': 'Trusted', on: { change: (e) => { this.trusted = e.target.value; onInput(); } } },
+        h('option', { value: '', text: 'Trusted or not' }), h('option', { value: 'yes', text: 'Trusted only' }), h('option', { value: 'no', text: 'Not trusted' }));
+      this.count = h('span', { class: 'muted small' });
+      this.body = h('div', { class: 'scroll-x' });
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'Devices' }),
+        h('p', { class: 'muted', text: 'Everything seen on this network. Select a device for its traffic, apps and alerts.' }))),
+      h('section', { class: 'card' }, h('div', { class: 'controls' }, this.search, this.groupSel, this.kindSel, this.trustSel, this.count), this.body));
+    },
+    async refresh(tick) {
+      await loadDevices();
+      if (tick % 15 === 0) {
+        try {
+          const p = await api('/api/privacy');
+          this.privacy = new Map((p.devices || []).map((d) => [d.mac, d]));
+        } catch (e) { /* scores are optional */ }
+      }
+      this.options();
+      this.render();
+    },
+    options() {
+      const fillSel = (sel, first, values, cur) => {
+        if (sel.dataset.sig === values.join('\n')) return;
+        sel.dataset.sig = values.join('\n');
+        fill(sel, h('option', { value: '', text: first }), values.map((v) => h('option', { value: Array.isArray(v) ? v[0] : v, text: Array.isArray(v) ? v[1] : v })));
+        sel.value = cur;
+      };
+      const groups = Array.from(new Set(state.devices.map((d) => d.group).filter(Boolean))).sort();
+      fillSel(this.groupSel, 'All groups', groups, this.group);
+      const kinds = Array.from(new Set(state.devices.map((d) => d.kind || ''))).sort();
+      fillSel(this.kindSel, 'All types', kinds.map((k) => [k || 'unknown', kindLabel(k)]), this.kind);
+    },
+    render() {
+      const cols = [
+        { key: 'name', label: 'Device', get: (d) => (d.name || '').toLowerCase() },
+        { key: 'kind', label: 'Type', get: (d) => kindLabel(d.kind), cls: 'col-kind' },
+        { key: 'maker', label: 'Maker', get: (d) => makerText(d).toLowerCase(), cls: 'col-maker' },
+        { key: 'seen', label: 'Last seen', get: (d) => d.last_seen || 0, cls: 'col-seen' },
+        { key: 'traffic', label: 'Traffic', get: (d) => d.bytes_total || 0, r: true },
+        { key: 'privacy', label: 'Privacy score', get: (d) => { const p = this.privacy.get(d.key); return p && p.score !== null ? p.score : -1; }, r: true },
+      ];
+      const q = this.q;
+      let rows = state.devices.filter((d) => {
+        if (this.group && d.group !== this.group) return false;
+        if (this.kind && (d.kind || 'unknown') !== this.kind) return false;
+        if (this.trusted === 'yes' && d.trusted !== true) return false;
+        if (this.trusted === 'no' && d.trusted === true) return false;
+        if (q) {
+          const hay = [d.name, d.maker, d.vendor, d.ip, d.mac, d.model, d.os, d.group, kindLabel(d.kind)].join(' ').toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+      const col = cols.find((c) => c.key === this.sort) || cols[4];
+      rows.sort((a, b) => { const x = col.get(a), y = col.get(b); const c = x < y ? -1 : x > y ? 1 : 0; return this.dir === 'asc' ? c : -c; });
+      this.count.textContent = rows.length === state.devices.length ? plural(rows.length, 'device') : rows.length + ' of ' + state.devices.length + ' devices';
+      if (!state.devices.length) { fill(this.body, h('div', { class: 'empty', text: 'No devices recorded yet. Start monitoring with “sudo whatsrunning spoof”.' })); return; }
+      const head = h('tr', null, cols.map((c) => {
+        const sorted = c.key === this.sort;
+        return h('th', { scope: 'col', class: [c.r ? 'r' : '', c.cls || ''].join(' ').trim() || null, 'aria-sort': sorted ? (this.dir === 'asc' ? 'ascending' : 'descending') : null },
+          h('button', { type: 'button', text: c.label + (sorted ? (this.dir === 'asc' ? ' ↑' : ' ↓') : ''), on: { click: () => {
+            if (this.sort === c.key) this.dir = this.dir === 'asc' ? 'desc' : 'asc';
+            else { this.sort = c.key; this.dir = (c.key === 'name' || c.key === 'kind' || c.key === 'maker') ? 'asc' : 'desc'; }
+            store.set('devices.sort', this.sort); store.set('devices.dir', this.dir); this.render();
+          } } }));
+      }));
+      const body = h('tbody', null, rows.map((d) => {
+        const p = this.privacy.get(d.key);
+        return h('tr', null,
+          h('td', null, h('div', { class: 'devcell' }, icon(d.kind), h('div', null, h('a', { class: 'n', href: devHref(d.key), text: d.name || d.ip }),
+            h('div', { class: 'chips' }, d.group ? h('span', { class: 'chip', text: d.group }) : null,
+              d.trusted === true ? h('span', { class: 'chip trust', text: '✓ trusted' }) : null)))),
+          h('td', { class: 'col-kind' }, h('div', { text: kindLabel(d.kind) }), d.os ? h('div', { class: 'muted small', text: d.os }) : null),
+          h('td', { class: 'col-maker', text: makerText(d) || '—' }),
+          h('td', { class: 'col-seen', title: fmtWhen(d.last_seen), text: fmtAgo(d.last_seen) }),
+          h('td', { class: 'r', text: fmtBytes(d.bytes_total) }),
+          h('td', { class: 'r' }, p ? gradeBadge(p.score, p.grade) : h('span', { class: 'muted', text: '—' })));
+      }));
+      fill(this.body, rows.length ? h('table', null, h('thead', null, head), body) : h('div', { class: 'empty', text: 'No devices match these filters.' }));
+    },
+  };
+
+  views.device = {
+    fast: true,
+    mount(root, id) {
+      this.id = id;
+      this.range = store.get('range.device', '24h');
+      if (!RANGES[this.range]) this.range = '24h';
+      this.editing = false;
+      this.head = h('section', { class: 'card' });
+      const idc = card('What it is'); this.ident = idc.body;
+      const pc = card('Privacy score'); this.priv = pc.body;
+      this.traffic = trafficPanel('No traffic from this device in this period.');
+      const tc = card('Traffic', null, h('div', { class: 'controls' }, legend(),
+        seg(RANGE_OPTS, this.range, (v) => { this.range = v; store.set('range.device', v); this.loadTimeline(); }, 'Time range')));
+      tc.body.appendChild(this.traffic.el);
+      const apc = card('Apps', 'estimated active time, last 7 days'); this.apps = apc.body;
+      const cc = card('What its traffic is for', 'share of lookups and connections'); this.cats = cc.body;
+      const dc = card('Top destinations'); this.dests = dc.body;
+      const coc = card('Countries'); this.countries = coc.body;
+      const alc = card('Alerts for this device'); this.alerts = alc.body;
+      const fc = card('Recent connections', null, h('a', { href: '#/feed', text: 'Live feed' })); this.feed = fc.body;
+      append(root, h('p', { class: 'small' }, h('a', { href: '#/devices', text: '← All devices' })), this.head,
+        h('div', { class: 'grid' }, idc.el, pc.el), tc.el, h('div', { class: 'grid' }, apc.el, cc.el), dc.el,
+        h('div', { class: 'grid' }, coc.el, alc.el), fc.el);
+    },
+    async refresh(tick) {
+      await loadDevices();
+      const dev = state.byId.get(this.id);
+      if (!dev) {
+        fill(this.head, h('h1', { text: 'Device not found' }), h('p', { class: 'muted', text: 'It is not on this network. Pick it from the device list.' }));
+        return;
+      }
+      this.dev = dev;
+      const slow = tick % 15 === 0;
+      const [info, ev, apps, priv, al] = await Promise.all([
+        api('/api/device_info', { mac: this.id }),
+        api('/api/events', { mac: this.id, limit: 40 }),
+        slow ? api('/api/apps', { mac: this.id, days: 7 }) : null,
+        slow ? api('/api/privacy') : null,
+        slow ? api('/api/alerts', { mac: this.id, limit: 50 }) : null,
+        this.loadTimeline(),
+      ]);
+      this.info = info;
+      const sig = JSON.stringify([info.name, info.kind, info.group, info.trusted, info.user_label]);
+      if (!this.editing && sig !== this.headSig) this.renderHead(dev, info);
+      this.renderIdentity(dev, info);
+      this.renderCats(dev);
+      this.renderFeed(ev.events || []);
+      if (apps) {
+        const d = (apps.devices || [])[0];
+        fill(this.apps, barList(d ? d.apps.map((a) => ({ name: a.app, value: a.minutes, sub: catLabel(a.category) + ' · ' + fmtBytes(a.bytes) + ' · last used ' + fmtAgo(a.last) })) : [], fmtMin,
+          'No apps recognized for this device in the last 7 days.'));
+      }
+      if (priv) this.renderPrivacy((priv.devices || []).find((p) => p.mac === this.id));
+      if (al) fill(this.alerts, (al.alerts || []).length ? h('ul', { class: 'alerts' }, al.alerts.slice(0, 8).map((a) => alertItem(a, false)))
+        : h('div', { class: 'empty', text: 'No alerts for this device.' }));
+    },
+    async loadTimeline() {
+      const r = RANGES[this.range];
+      const t = await api('/api/timeline', { mac: this.id, since: Math.floor(Date.now() / 1000 - r.since), bucket: r.bucket });
+      this.traffic.update(t.points || [], t.bucket || r.bucket, 'Traffic for this device over ' + r.words + ', ' + bucketWords(t.bucket || r.bucket));
+    },
+    renderHead(dev, info) {
+      this.headSig = JSON.stringify([info.name, info.kind, info.group, info.trusted, info.user_label]);
+      const editBtn = h('button', { class: 'btn', type: 'button', text: 'Rename', on: { click: () => this.openEdit() } });
+      const trust = h('input', { type: 'checkbox', checked: info.trusted === true, on: { change: (e) => this.save({ trusted: e.target.checked }) } });
+      this.msg = h('span', { class: 'msg', role: 'status' });
+      fill(this.head, h('div', { class: 'dev-head' }, icon(info.kind || dev.kind, 'ico-lg'),
+        h('div', { class: 'titles' }, h('h1', { text: info.name || dev.name }),
+          h('div', { class: 'chips' }, h('span', { class: 'chip', text: kindLabel(info.kind) }),
+            info.group ? h('span', { class: 'chip', text: 'Group: ' + info.group }) : null,
+            info.user_label ? null : h('span', { class: 'chip', text: 'name learned from the network' }))),
+        h('div', { class: 'edit-row' }, editBtn, h('label', { class: 'switch' }, trust, 'Trusted device'))), this.msg);
+    },
+    openEdit() {
+      this.editing = true;
+      const info = this.info || {};
+      const name = h('input', { type: 'text', maxlength: 64, value: info.user_label || '', placeholder: info.name || 'Name', 'aria-label': 'Your name for this device' });
+      const groups = Array.from(new Set(state.devices.map((d) => d.group).filter(Boolean))).sort();
+      const dl = h('datalist', { id: 'group-list' }, groups.map((g) => h('option', { value: g })));
+      const group = h('input', { type: 'text', maxlength: 64, value: info.group || '', placeholder: 'Group (e.g. Kids)', list: 'group-list', 'aria-label': 'Group' });
+      const done = () => { this.editing = false; this.renderHead(this.dev, this.info); };
+      const form = h('form', { class: 'edit-row', on: { submit: (e) => { e.preventDefault(); this.save({ label: name.value.trim(), group: group.value.trim() }); } } },
+        h('label', null, h('span', { class: 'sr', text: 'Name' }), name), dl, group,
+        h('button', { class: 'btn primary', type: 'submit', text: 'Save' }),
+        h('button', { class: 'btn', type: 'button', text: 'Cancel', on: { click: done } }),
+        h('span', { class: 'muted small', text: 'Leave the name empty to use the one learned from the network.' }));
+      const titles = this.head.querySelector('.dev-head .edit-row');
+      if (titles) titles.replaceWith(form);
+      name.focus();
+    },
+    async save(change) {
+      const body = Object.assign({ id: this.id }, change);
+      const n = netParam();
+      if (n) body.network = n;
+      try {
+        await post('/api/device', body);
+        await loadDevices();
+        this.info = await api('/api/device_info', { mac: this.id });
+        this.editing = false;
+        this.renderHead(this.dev, this.info);
+        this.msg.className = 'msg ok'; this.msg.textContent = 'Saved.';
+      } catch (e) {
+        if (this.msg) { this.msg.className = 'msg bad'; this.msg.textContent = 'Could not save: ' + e.message; }
+      }
+    },
+    renderIdentity(dev, info) {
+      const conf = (info.identity && info.identity.confidence) || 0;
+      const label = info.identity ? info.identity.label : 'low';
+      const how = conf >= 0.8 ? 'Several clues agree.' : conf >= 0.5 ? 'A fair guess from a few clues.' : 'A rough guess — few or conflicting clues.';
+      const rows = [
+        ['Type', kindLabel(info.kind)], ['System', info.os || 'unknown'], ['Model', info.model || 'unknown'],
+        ['Maker', info.private_mac ? 'Unknown — uses a private Wi-Fi address' : (info.maker || 'unknown')],
+        ['Address', [info.ip, info.mac].filter(Boolean).join(' · ') || '—'],
+        ['First seen', fmtWhen(info.first_seen)], ['Last seen', fmtAgo(info.last_seen)],
+      ];
+      fill(this.ident, h('dl', { class: 'kv' }, rows.map((r) => [h('dt', { text: r[0] }), h('dd', { text: r[1] })])),
+        h('div', { class: 'conf' }, h('p', { class: 'small' }, h('b', null, 'Confidence: ' + label + ' (' + Math.round(conf * 100) + '%). '), how), meter(conf, 'Identification confidence')),
+        info.clues && info.clues.length ? h('details', null, h('summary', { text: 'What the device revealed about itself' }),
+          h('dl', { class: 'kv small' }, info.clues.map((c) => [h('dt', { text: c.label }), h('dd', { text: c.value })]))) : null);
+    },
+    renderPrivacy(p) {
+      if (!p) { fill(this.priv, h('div', { class: 'empty', text: 'No lookups or connections recorded yet.' })); return; }
+      if (p.score === null || p.score === undefined) { fill(this.priv, gradeBadge(null), h('p', { class: 'muted small', text: 'Needs at least 5 lookups or connections to be scored.' })); return; }
+      fill(this.priv, h('div', { class: 'score-card ' + gradeClass(p.grade) }, h('div', { class: 'score-big', text: String(p.score) }),
+        gradeBadge(p.score, p.grade), meter(p.score / 100, 'Privacy score'),
+        h('p', { class: 'muted small', text: 'Higher is better: less of its traffic goes to ads, tracking and telemetry.' }),
+        p.reasons.length ? h('ul', { class: 'reasons' }, p.reasons.map((r) => h('li', { text: r }))) : h('p', { class: 'small', text: 'No deductions.' })));
+    },
+    renderCats(dev) {
+      fill(this.cats, barList((dev.breakdown || []).map((b) => ({ node: h('span', null, h('span', { text: b.label || catLabel(b.category) }), ' ', riskTag(b.risk)), value: b.pct, title: b.count + ' lookups/connections' })),
+        pct, 'No lookups or connections recorded.'));
+      const top = dev.top || [];
+      fill(this.dests, top.length ? h('div', { class: 'scroll-x' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', { scope: 'col', text: 'Site' }), h('th', { scope: 'col', text: 'Company' }), h('th', { scope: 'col', text: 'What for' }), h('th', { scope: 'col', class: 'r', text: 'Contacts' }))),
+        h('tbody', null, top.map((t) => h('tr', null, h('td', { text: t.name }), h('td', { text: t.company || '—' }),
+          h('td', null, h('span', { text: catLabel(t.category) }), ' ', riskTag(t.risk)), h('td', { class: 'r', text: String(t.count) })))))) : h('div', { class: 'empty', text: 'No destinations recorded.' }));
+      const weekAgo = Date.now() / 1000 - 7 * 86400;
+      const cs = (this.info && this.info.countries) || dev.countries || [];
+      fill(this.countries, cs.length ? h('ul', { class: 'bars' }, cs.map((c) => h('li', null, h('div', { class: 'b-name' }, h('span', { text: c.name || c.code })),
+        h('div', { class: 'b-val muted small' }, c.first_seen && c.first_seen > weekAgo ? h('span', { class: 'risk medium', text: 'new · ' + fmtDate(c.first_seen) }) : (c.first_seen ? 'since ' + fmtDate(c.first_seen) : ''))))) :
+        h('div', { class: 'empty', text: 'No countries yet (needs the GeoIP database: whatsrunning geoip-update).' }));
+    },
+    renderFeed(events) {
+      fill(this.feed, events.length ? feedList(events.slice(0, 40), new Set(), false) : h('div', { class: 'empty', text: 'No recent connections.' }));
+    },
+  };
+
+  const EV_KINDS = { dns: 'Looked up', tls: 'Secure connection', quic: 'Secure connection', connect: 'Connection' };
+  function evKey(e) { return [e.ts, e.mac || e.ip, e.kind, e.host, e.remote_ip, e.remote_port].join('|'); }
+  function feedList(events, fresh, showDevice) {
+    return h('ul', { class: 'feed' }, events.map((e) => {
+      const what = e.host || (e.remote_ip ? e.remote_ip + (e.remote_port ? ':' + e.remote_port : '') : '—');
+      const about = [e.company, e.category && e.category !== 'other' ? catLabel(e.category) : '', e.bytes ? fmtBytes(e.bytes) : ''].filter(Boolean).join(' · ');
+      return h('li', { class: fresh.has(evKey(e)) ? 'fresh' : null },
+        h('span', { class: 'f-time', title: fmtWhen(e.ts), text: isToday(e.ts) ? F_SEC.format(e.ts * 1000) : fmtDate(e.ts) }),
+        showDevice ? h('span', { class: 'f-dev' }, devLink(e.mac || '', e.ip)) : h('span', { class: 'f-dev muted', text: e.proto ? String(e.proto).toUpperCase() + (e.remote_port ? ' ' + e.remote_port : '') : '' }),
+        h('span', { class: 'f-kind', text: EV_KINDS[e.kind] || cap(e.kind) }),
+        h('span', { class: 'f-what' }, h('span', { text: what }), about ? [' ', h('span', { class: 'muted', text: '— ' + about })] : null, ' ', riskTag(e.risk)));
+    }));
+  }
+
+  views.feed = {
+    fast: true,
+    mount(root) {
+      this.events = []; this.seen = new Set(); this.paused = false; this.pending = 0;
+      this.dev = ''; this.kind = ''; this.q = '';
+      this.devSel = h('select', { 'aria-label': 'Device', on: { change: (e) => { this.dev = e.target.value; this.render(new Set()); } } });
+      this.kindSel = h('select', { 'aria-label': 'Kind of event', on: { change: (e) => { this.kind = e.target.value; this.render(new Set()); } } },
+        h('option', { value: '', text: 'All kinds' }), h('option', { value: 'dns', text: 'Lookups' }), h('option', { value: 'tls', text: 'Secure connections' }),
+        h('option', { value: 'connect', text: 'Connections' }), h('option', { value: 'other', text: 'Other' }));
+      this.search = h('input', { type: 'search', placeholder: 'Filter by site or company…', 'aria-label': 'Filter by site or company', on: { input: (e) => { this.q = e.target.value.toLowerCase(); this.render(new Set()); } } });
+      this.pauseBtn = h('button', { class: 'btn', type: 'button', 'aria-pressed': 'false', text: 'Pause', on: { click: () => this.toggle() } });
+      this.status = h('span', { class: 'muted small', role: 'status' });
+      this.list = h('div');
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'Live feed' }),
+        h('p', { class: 'muted', text: 'Every lookup and connection as it happens, newest first.' }))),
+      h('section', { class: 'card' }, h('div', { class: 'controls' }, this.devSel, this.kindSel, this.search, this.pauseBtn, this.status), this.list));
+    },
+    toggle() {
+      this.paused = !this.paused;
+      this.pauseBtn.setAttribute('aria-pressed', String(this.paused));
+      this.pauseBtn.textContent = this.paused ? 'Resume' : 'Pause';
+      if (!this.paused) { this.pending = 0; this.render(new Set()); } else this.renderStatus();
+    },
+    async refresh(tick) {
+      if (tick % 5 === 0 || !state.devices.length) { await loadDevices(); this.options(); }
+      const r = await api('/api/events', { limit: 300 });
+      const fresh = new Set();
+      const incoming = (r.events || []).filter((e) => { const k = evKey(e); if (this.seen.has(k)) return false; this.seen.add(k); fresh.add(k); return true; });
+      if (incoming.length) {
+        this.events = incoming.concat(this.events).sort((a, b) => b.ts - a.ts).slice(0, 1000);
+        if (this.seen.size > 5000) this.seen = new Set(this.events.map(evKey));
+      }
+      if (this.paused) { this.pending += tick ? incoming.length : 0; this.renderStatus(); return; }
+      this.render(tick ? fresh : new Set());
+    },
+    options() {
+      const sig = state.devices.map((d) => d.key + d.name).join('|');
+      if (this.devSel.dataset.sig === sig) return;
+      this.devSel.dataset.sig = sig;
+      fill(this.devSel, h('option', { value: '', text: 'All devices' }),
+        state.devices.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map((d) => h('option', { value: d.key, text: d.name })));
+      this.devSel.value = this.dev;
+    },
+    renderStatus() {
+      const every = viewingLive() ? 'Live · updating every 2 seconds' : 'Stored data · updating every 30 seconds';
+      this.status.textContent = this.paused ? 'Paused' + (this.pending ? ' · ' + plural(this.pending, 'new event') + ' waiting' : '') : every;
+    },
+    render(fresh) {
+      const q = this.q;
+      const shown = this.events.filter((e) => {
+        if (this.dev && (e.mac || e.ip) !== this.dev) return false;
+        if (this.kind) {
+          const k = e.kind === 'quic' ? 'tls' : e.kind;
+          if (this.kind === 'other' ? EV_KINDS[e.kind] : k !== this.kind) return false;
+        }
+        if (q && [e.host, e.company, e.remote_ip, devName(e.mac, e.ip)].join(' ').toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      }).slice(0, 300);
+      this.renderStatus();
+      fill(this.list, shown.length ? feedList(shown, fresh, true) : h('div', { class: 'empty', text: this.events.length ? 'No events match these filters.' : 'Nothing yet. Events appear here while whatsrunning is monitoring.' }));
+    },
+  };
+
+  views.alerts = {
+    mount(root) {
+      this.level = store.get('alerts.level', 'all');
+      this.kind = ''; this.dev = '';
+      this.kindSel = h('select', { 'aria-label': 'Alert type', on: { change: (e) => { this.kind = e.target.value; this.render(); } } });
+      this.devSel = h('select', { 'aria-label': 'Device', on: { change: (e) => { this.dev = e.target.value; this.render(); } } });
+      this.count = h('span', { class: 'muted small' });
+      this.list = h('div');
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'Alerts' }),
+        h('p', { class: 'muted', text: 'Things worth a look, each with why it matters. whatsrunning only reports — it never blocks anything.' }))),
+      h('section', { class: 'card' }, h('div', { class: 'controls' },
+        seg([{ value: 'all', label: 'All' }, { value: 'attention', label: 'Needs attention' }, { value: 'high', label: 'High only' }], this.level,
+          (v) => { this.level = v; store.set('alerts.level', v); this.render(); }, 'Severity'),
+        this.kindSel, this.devSel, this.count), this.list));
+      this.alerts = [];
+    },
+    async refresh() {
+      const [r] = await Promise.all([api('/api/alerts', { limit: 500 }), state.devices.length ? null : loadDevices()]);
+      this.alerts = r.alerts || [];
+      const kinds = Array.from(new Set(this.alerts.map((a) => a.kind))).sort();
+      const kt = new Map(this.alerts.map((a) => [a.kind, a.title || a.kind]));
+      const sig = kinds.join('|');
+      if (this.kindSel.dataset.sig !== sig) {
+        this.kindSel.dataset.sig = sig;
+        fill(this.kindSel, h('option', { value: '', text: 'All types' }), kinds.map((k) => h('option', { value: k, text: kt.get(k) })));
+        this.kindSel.value = this.kind;
+      }
+      const devs = Array.from(new Set(this.alerts.map((a) => a.mac).filter(Boolean)));
+      const dsig = devs.join('|');
+      if (this.devSel.dataset.sig !== dsig) {
+        this.devSel.dataset.sig = dsig;
+        fill(this.devSel, h('option', { value: '', text: 'All devices' }), devs.map((m) => h('option', { value: m, text: devName(m) })));
+        this.devSel.value = this.dev;
+      }
+      this.render();
+    },
+    render() {
+      const ok = { all: null, attention: ['warn', 'high'], high: ['high'] }[this.level];
+      const rows = this.alerts.filter((a) => (!ok || ok.indexOf(a.severity) >= 0) && (!this.kind || a.kind === this.kind) && (!this.dev || a.mac === this.dev));
+      this.count.textContent = plural(rows.length, 'alert');
+      fill(this.list, rows.length ? h('ul', { class: 'alerts' }, rows.map((a) => alertItem(a, true))) : h('div', { class: 'empty', text: this.alerts.length ? 'No alerts match these filters.' : 'No alerts yet. That’s good news.' }));
+    },
+  };
+
+  views.privacy = {
+    mount(root) {
+      this.sortBy = 'contacts'; this.showAll = false;
+      const cc = card('Companies receiving data from your home', null, seg([{ value: 'contacts', label: 'By contacts' }, { value: 'bytes', label: 'By data' }], this.sortBy, (v) => { this.sortBy = v; this.renderCompanies(); }, 'Sort companies'));
+      this.comp = cc.body;
+      const pc = card('Privacy score per device', 'higher is better');
+      this.scores = pc.body;
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'Privacy' }),
+        h('p', { class: 'muted', text: 'Who your devices talk to, and how much of it is ads, tracking and telemetry.' }))), cc.el, pc.el);
+    },
+    async refresh() {
+      const [c, p] = await Promise.all([api('/api/companies'), api('/api/privacy'), state.devices.length ? null : loadDevices()]);
+      this.c = c; this.renderCompanies();
+      const devs = p.devices || [];
+      fill(this.scores, devs.length ? [h('div', { class: 'pgrid' }, devs.map((d) => {
+        const dev = state.byId.get(d.mac);
+        const has = d.score !== null && d.score !== undefined;
+        return h('section', { class: 'card ' + gradeClass(has ? d.grade : null) },
+          h('div', { class: 'card-head' }, icon(dev && dev.kind), h('h3', null, devLink(d.mac, d.name)), h('span', { class: 'spacer' }), gradeBadge(d.score, d.grade)),
+          has ? meter(d.score / 100, 'Privacy score for ' + devName(d.mac, d.name)) : null,
+          has ? (d.reasons.length ? h('ul', { class: 'reasons' }, d.reasons.map((r) => h('li', { text: r }))) : h('p', { class: 'small muted', text: 'No deductions.' }))
+            : h('p', { class: 'small muted', text: 'Needs at least 5 lookups or connections.' }));
+      })), h('details', null, h('summary', { text: 'How the score is calculated' }), h('p', { class: 'small muted', text: p.formula || '' }))]
+        : h('div', { class: 'empty', text: 'No lookups or connections recorded yet.' }));
+    },
+    renderCompanies() {
+      const c = this.c;
+      if (!c) return;
+      const key = this.sortBy;
+      const list = (c.companies || []).slice().sort((a, b) => (b[key] || 0) - (a[key] || 0));
+      const shown = this.showAll ? list : list.slice(0, 15);
+      fill(this.comp, barList(shown.map((x) => ({
+        node: h('span', null, h('span', { text: x.company }), ' ', riskTag(x.risk)), value: x[key] || 0,
+        sub: catLabel(x.main_category) + ' · ' + plural(x.device_count, 'device') + ': ' + (x.devices || []).join(', '),
+        title: x.contacts + ' contacts · ' + fmtBytes(x.bytes) + (x.top_domains && x.top_domains.length ? ' · ' + x.top_domains.join(', ') : ''),
+      })), key === 'bytes' ? fmtBytes : (n) => plural(n, 'contact'), 'No companies recognized yet.'),
+      list.length > 15 ? h('button', { class: 'btn link', type: 'button', text: this.showAll ? 'Show fewer' : 'Show all ' + list.length + ' companies', on: { click: () => { this.showAll = !this.showAll; this.renderCompanies(); } } }) : null,
+      c.unclassified_contacts ? h('p', { class: 'muted small', text: plural(c.unclassified_contacts, 'contact') + ' went to sites the knowledge base doesn’t know yet.' }) : null);
+    },
+  };
+
+  views.digest = {
+    mount(root) {
+      this.days = Number(store.get('digest.days', '7')) || 7;
+      this.body = h('div');
+      append(root, h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'Digest' }), this.sub = h('p', { class: 'muted' })),
+        h('span', { class: 'spacer' }), seg([{ value: 1, label: 'Day' }, { value: 7, label: 'Week' }, { value: 30, label: '30 days' }], this.days,
+          (v) => { this.days = v; store.set('digest.days', String(v)); this.refresh(); }, 'Period')), this.body);
+    },
+    async refresh() {
+      const [d] = await Promise.all([api('/api/digest', { days: this.days }), state.devices.length ? null : loadDevices()]);
+      this.sub.textContent = d.network_id ? fmtDate(d.since) + ' – ' + fmtDate(d.until) + ', compared with the ' + (this.days === 1 ? 'day' : this.days + ' days') + ' before.' : '';
+      if (!d.network_id) { fill(this.body, h('div', { class: 'card empty', text: 'No data recorded yet.' })); return; }
+      const trend = d.previous_total_bytes ? Math.round((d.total_bytes / d.previous_total_bytes - 1) * 100) : null;
+      const sec = (title, sub, content) => { const c = card(title, sub); append(c.body, content); return c.el; };
+      const ul = (items, empty) => items.length ? h('ul', { class: 'reasons' }, items) : h('div', { class: 'empty', text: empty });
+      const bySev = d.alerts.by_severity || {};
+      fill(this.body,
+        h('section', { class: 'card' }, h('p', { class: 'digest-lead' }, 'Your home used ', h('b', { text: fmtBytes(d.total_bytes) }),
+          trend === null ? '.' : [' — ', h('span', { text: (trend >= 0 ? trend + '% more' : -trend + '% less') + ' than the period before' }), '.']),
+        h('p', { class: 'muted', text: plural(d.alerts.count, 'alert') + (d.alerts.count ? ' (' + ['high', 'warn', 'info'].filter((x) => bySev[x]).map((x) => bySev[x] + ' ' + SEV[x].toLowerCase()).join(', ') + ')' : '') +
+          ' · ' + plural(d.new_devices.length, 'new device') + ' · ' + plural(d.new_countries.length, 'new country', 'new countries') })),
+        h('div', { class: 'grid' },
+          sec('Busiest devices', null, barList(d.busiest.map((b) => ({ node: devLink(b.mac, b.name), icon: icon((state.byId.get(b.mac) || {}).kind), value: b.bytes,
+            sub: b.previous_bytes ? 'was ' + fmtBytes(b.previous_bytes) : 'no traffic the period before' })), fmtBytes, 'No traffic.')),
+          sec('Top apps', 'estimated active time', d.apps.length ? h('ul', { class: 'bars' }, d.apps.slice(0, 8).map((a) => h('li', null,
+            h('div', { class: 'b-name' }, devLink(a.mac, a.name)), h('div', { class: 'b-val' }),
+            h('div', { class: 'b-sub', text: a.top.map((t) => t.app + ' ' + fmtMin(t.minutes)).join(' · ') })))) : h('div', { class: 'empty', text: 'No apps recognized.' }))),
+        h('div', { class: 'grid' },
+          sec('New devices', null, ul(d.new_devices.map((n) => h('li', null, devLink(n.mac, n.name), ' — first seen ' + fmtWhen(n.first_seen))), 'No new devices.')),
+          sec('New countries', null, ul(d.new_countries.map((n) => h('li', null, devLink(n.mac, n.name), ' reached ', h('span', { text: n.country }), ' — ' + fmtWhen(n.first_seen))), 'No new countries.'))),
+        h('div', { class: 'grid' },
+          sec('Privacy changes', 'score change of 10 points or more', (() => {
+            const moved = d.privacy_changes.filter((p) => p.previous !== null && p.previous !== undefined);
+            const first = d.privacy_changes.filter((p) => p.previous === null || p.previous === undefined);
+            return [moved.length || !first.length ? ul(moved.map((p) => h('li', null, devLink(p.mac, p.name), ': ', h('span', { text: p.previous + ' → ' + p.score + ' (' + p.grade + ')' }),
+              p.reasons && p.reasons.length ? h('div', { class: 'small', text: p.reasons[0] }) : null)), 'No notable changes.') : null,
+            first.length ? h('p', { class: 'muted small' }, 'Scored for the first time (no history from the period before): ',
+              first.map((p, i) => [i ? ', ' : '', devLink(p.mac, p.name), ' ' + p.score])) : null];
+          })()),
+          sec('Busy at night', 'midnight to 5 am', ul(d.unusual_hours.map((u) => h('li', null, devLink(u.mac, u.name), ' — ' + fmtMin(u.night_minutes) + (u.previous_night_minutes ? ' (was ' + fmtMin(u.previous_night_minutes) + ')' : ' (none before)'))), 'Nothing unusual at night.'))),
+        sec('Alerts', d.alerts.count ? 'most recent' : null, d.alerts.recent.length ? h('ul', { class: 'alerts' }, d.alerts.recent.map((a) => alertItem(a, true))) : h('div', { class: 'empty', text: 'No alerts in this period.' })),
+        h('section', { class: 'card' }, h('details', null, h('summary', { text: 'Plain-text version' }), h('pre', { class: 'plain', text: d.text || '' }))));
+    },
+  };
+
+  // ---------------------------------------------------------------- header, network, polling, routing
+  const netSel = $('net');
+  async function loadNetworks() {
+    const r = await api('/api/networks');
+    state.networks = r.networks || [];
+    state.current = r.current;
+    state.live = !!r.live;
+    state.demo = !!r.demo;
+    const saved = store.get('network', null);
+    if (!state.selected) state.selected = state.networks.some((n) => n.id === saved) ? saved : state.current;
+    $('demo-banner').classList.toggle('hide', !state.demo);
+    document.title = (state.demo ? 'Demo · ' : '') + 'whatsrunning';
+    fill(netSel, state.networks.map((n) => h('option', { value: n.id, text: (n.label || n.id) + (state.live && n.id === state.current ? ' (live)' : '') })));
+    if (!state.networks.length) netSel.appendChild(h('option', { value: '', text: 'No networks yet' }));
+    netSel.value = state.selected || '';
+  }
+  netSel.addEventListener('change', () => {
+    state.selected = netSel.value;
+    store.set('network', state.selected);
+    state.devices = []; state.byId = new Map();
+    route();
+  });
+  function setStatus(ok, err) {
+    const pill = $('status');
+    pill.className = 'pill' + (ok && viewingLive() ? ' live' : '') + (ok ? '' : ' err');
+    if (ok) state.lastOk = Date.now();
+    $('status-text').textContent = !ok ? 'Not connected' : viewingLive() ? 'Live' : 'Stored data · updated ' + F_CLOCK.format(state.lastOk);
+    $('err-banner').classList.toggle('hide', ok);
+    if (!ok) $('err-text').textContent = 'Can’t reach the whatsrunning dashboard server (' + err + '). Retrying…';
+  }
+  async function updateAlertCount(tick) {
+    if (tick % 15 !== 0) return;
+    try {
+      const r = await api('/api/alerts', { severity: 'warn', since: '7d', limit: 1000 });
+      const n = (r.alerts || []).length;
+      const el = $('alert-count');
+      el.textContent = n > 99 ? '99+' : String(n);
+      el.classList.toggle('hide', !n);
+      el.setAttribute('aria-label', plural(n, 'alert') + ' needing attention');
+    } catch (e) { /* the badge is optional */ }
+  }
+
+  let current = null, timer = null, gen = 0, tick = 0;
+  const main = $('view');
+  function interval() { return viewingLive() && current && current.fast ? 2000 : 30000; }
+  async function loop(g) {
+    if (g !== gen || document.hidden) return;
+    try {
+      await Promise.all([current.refresh(tick), updateAlertCount(tick)]);
+      if (g === gen) setStatus(true);
+    } catch (e) {
+      if (g === gen) setStatus(false, e.message);
+    }
+    if (g !== gen) return;
+    tick++;
+    clearTimeout(timer);
+    timer = setTimeout(() => loop(g), interval());
+  }
+  function route() {
+    const hash = location.hash || '#/overview';
+    const path = hash.replace(/^#\/?/, '').split('?')[0];
+    const parts = path.split('/');
+    let name = parts[0] || 'overview';
+    let arg = '';
+    try { arg = decodeURIComponent(parts.slice(1).join('/')); } catch (e) { arg = ''; }
+    if (!views[name] || (name === 'device' && !arg)) name = 'overview';
+    gen++; tick = 0; clearTimeout(timer); hideTip();
+    current = views[name];
+    document.querySelectorAll('#tabs a').forEach((a) => {
+      const on = a.dataset.view === name || (name === 'device' && a.dataset.view === 'devices');
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    clear(main);
+    current.mount(main, arg);
+    window.scrollTo(0, 0);
+    loop(gen);
+  }
+  window.addEventListener('hashchange', route);
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(timer);
+    if (!document.hidden && current) loop(gen);
+  });
+
+  (async function init() {
+    for (;;) {
+      try { await loadNetworks(); break; } catch (e) {
+        setStatus(false, e.message);
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
+    route();
+    setInterval(() => { if (!document.hidden) loadNetworks().catch(() => {}); }, 60000);
+  })();
+})();
 </script>
 </body>
 </html>
