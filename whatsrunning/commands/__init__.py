@@ -1,0 +1,21 @@
+"""CLI subcommands. Each module exposes `register(subparsers)`, which adds its
+parser(s) with `subparsers.add_parser(...)` and sets `func` via
+`set_defaults(func=...)`; `func(args)` runs the command.
+
+To add a command: write `commands/<name>.py`, then add it to ALL below.
+"""
+
+from __future__ import annotations
+
+from . import classify, detect, discover, geoip, networks, report, spoof, ui
+
+ALL = [
+    detect,
+    discover,
+    spoof,
+    report,
+    ui,
+    networks,
+    geoip,
+    classify,
+]

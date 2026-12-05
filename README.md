@@ -98,6 +98,9 @@ sudo whatsrunning spoof --ui
 
 # Look up what any domain is (no root, uses the knowledge base)
 whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
+
+# List the networks (homes) you've monitored
+whatsrunning networks
 ```
 
 ### The live view
@@ -164,6 +167,50 @@ It's plain JSON — add entries and it immediately improves every report.
 `whatsrunning classify <domain>` queries it directly.
 
 Root is required for packet capture and ARP, the same as Wireshark/tcpdump.
+
+## Multiple homes
+
+Each network is stored separately, identified by its router's MAC address,
+and devices are identified by their own MAC (so a device that gets a new IP
+is still the same device). `whatsrunning networks` lists them (`--label ID
+Home` names one); `report` and `ui` take `--network ID` and default to the
+most recent. While `spoof` runs, data is saved every 30 seconds, so a crash
+loses at most that much. Settings live in `~/.whatsrunning/config.json`
+(event retention, save interval, notifications, feature toggles);
+`spoof --notify` adds desktop notifications for alerts.
+
+## Architecture
+
+Built so new capabilities land mostly in new files plus a one-line
+registration:
+
+- **Analyzers** (`whatsrunning/analyzers/`): each is a callable
+  `(pkt, ctx) -> None` run on every captured packet (DNS queries and
+  answers, TLS SNI, byte accounting ship by default). `ctx` gives
+  `stats`, `our_ip`, `our_mac`, `is_lan(ip)`, `device_ip_for(pkt)`. Register
+  in `DEFAULT_ANALYZERS`; a failing analyzer is counted and skipped, never
+  stops capture.
+- **LiveStats** (`stats.py`): the in-memory session. Analyzers record via
+  `record_dns/sni/flow`, `record_event`, `set_fact`, `add_alert`;
+  `snapshot()` feeds the live views and `drain()` hands the changes to the
+  store.
+- **Commands** (`whatsrunning/commands/`): one module per subcommand with
+  `register(subparsers)`, listed in `commands.ALL`.
+- **Platform** (`whatsrunning/platform/`): everything OS-specific (admin
+  check, network detection, forwarding/ICMP-redirect sysctls,
+  notifications) behind one interface; macOS and Linux implemented.
+- **Dashboard API** (`server.py`): `API_ROUTES` maps `/api/<name>` to
+  `fn(ctx, query)`. Built in: `/api/stats`, `/api/networks`,
+  `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`.
+- **Alerts** (`alerts.py`): `ALERT_SINKS` receive every new alert
+  (severity info / warn / high).
+- **Data model** (`store.py`, SQLite schema v3): `networks`, `devices`
+  (per network, keyed by MAC, with your own label / group / trusted flag),
+  `device_facts` (open-ended key/value per device), `dns`, `sni`, `flows`,
+  `device_countries`, `alerts`, `sessions`, `traffic_buckets` (bytes per
+  device per minute), `events` (the connection feed, pruned after 7 days by
+  default) and `dns_answers` (remote IP -> name). Older databases are
+  upgraded in place; their data becomes the "legacy" network.
 
 ## Status
 

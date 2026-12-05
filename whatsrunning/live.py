@@ -58,7 +58,8 @@ def render(snap: dict, max_devices: int = 12) -> str:
             elif a["kind"] == "new_device":
                 out.append(f"  {_RED}+{_RESET} {a['name']} {a['detail']}")
             else:
-                out.append(f"  - {a['name']}: {a['detail']}")
+                mark = "!" if a.get("severity") == "high" else "-"
+                out.append(f"  {mark} {a['name']}: {a['detail']}")
     out.append("")
 
     ips = set(snap["devices"]) | set(snap["bytes_up"]) | set(snap["bytes_down"])
@@ -104,12 +105,18 @@ def render(snap: dict, max_devices: int = 12) -> str:
     return "\n".join(out)
 
 
-def run_live(stats, stop_event, interval: float = 1.0) -> None:
-    """Render until stop_event is set or Ctrl-C. Caller handles teardown."""
+def run_live(stats, stop_event, interval: float = 1.0, on_tick=None) -> None:
+    """Render until stop_event is set or Ctrl-C. Caller handles teardown.
+
+    on_tick(), if given, runs on this (main) thread after every frame — the
+    caller uses it for periodic saving and alert dispatch.
+    """
     try:
         while not stop_event.is_set():
             frame = render(stats.snapshot())
             print(_CLEAR + frame, end="", flush=True)
+            if on_tick is not None:
+                on_tick()
             stop_event.wait(interval)
     except KeyboardInterrupt:
         stop_event.set()

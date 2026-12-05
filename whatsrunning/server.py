@@ -1,16 +1,31 @@
 """A tiny localhost dashboard server, standard library only.
 
-Serves the dashboard page and a /api/stats JSON endpoint. The endpoint calls a
-`provider` you pass in — stats.snapshot for a live session, or a fresh
-Store().to_snapshot() for stored data. Each request runs in its own thread, so
-the stored provider opens its own SQLite connection per call (no cross-thread
-sharing). Binds to 127.0.0.1 by default — the dashboard never leaves the machine.
+Serves the dashboard page and the JSON API. API_ROUTES maps "/api/<name>" to
+a function `(ctx: ApiContext, query: dict[str, str]) -> JSON-able`; `query`
+holds the first value of each query-string parameter. To add an endpoint,
+write the function (in its own module if you like) and register it:
+
+    from whatsrunning.server import API_ROUTES
+    API_ROUTES["/api/thing"] = my_route
+
+Each request runs in its own thread. ApiContext.open_store() gives a fresh
+SQLite connection for that request (connections never cross threads); close
+it when done (it's a context manager). In a live session ctx.stats is the
+LiveStats being filled by the capture thread.
+
+Binds to 127.0.0.1 by default, and answers only requests whose Host header
+is this machine (DNS-rebinding defense) — the dashboard never leaves it.
 """
 
 from __future__ import annotations
 
 import json
+import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Callable, Dict
+from urllib.parse import parse_qs, urlsplit
 
 from .webdata import build_payload
 
@@ -23,13 +38,132 @@ except ImportError:  # pragma: no cover
 def _dashboard_html() -> bytes:
     if _files is not None:
         return _files("whatsrunning").joinpath("data/dashboard.html").read_bytes()
-    from pathlib import Path  # pragma: no cover
-    return (Path(__file__).parent / "data" / "dashboard.html").read_bytes()
+    from pathlib import Path as _P  # pragma: no cover
+    return (_P(__file__).parent / "data" / "dashboard.html").read_bytes()
+
+
+class ApiContext:
+    """What an API route can use.
+
+    stats       LiveStats of the running session, or None (stored mode)
+    network_id  the live session's network, or the --network chosen for `ui`
+                (None = most recently seen network)
+    db_path     the SQLite file (None = the default ~/.whatsrunning/data.db)
+    live        True in a live session
+    """
+
+    def __init__(self, stats=None, network_id: str | None = None,
+                 db_path: Path | str | None = None,
+                 snapshot_fn: Callable[[], dict] | None = None):
+        self.stats = stats
+        self.network_id = network_id
+        self.db_path = db_path
+        self._snapshot_fn = snapshot_fn
+
+    @property
+    def live(self) -> bool:
+        return self.stats is not None
+
+    @contextmanager
+    def open_store(self):
+        from .store import Store
+        s = Store(self.db_path)
+        try:
+            yield s
+        finally:
+            s.close()
+
+    def resolve_network(self, store, query: dict) -> str | None:
+        """?network=<id> if given, else this context's network, else the latest."""
+        return query.get("network") or self.network_id or store.latest_network_id()
+
+    def snapshot(self, network_id: str | None = None) -> dict:
+        if self._snapshot_fn is not None:
+            return self._snapshot_fn()
+        if self.stats is not None and not network_id:
+            return self.stats.snapshot()
+        with self.open_store() as s:
+            return s.to_snapshot(network_id or self.network_id)
+
+
+def _int(query: dict, name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(query.get(name, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _float(query: dict, name: str, default: float) -> float:
+    try:
+        return float(query[name])
+    except (KeyError, TypeError, ValueError):
+        return default
+
+
+def api_stats(ctx: ApiContext, query: dict):
+    """The dashboard's main payload (see webdata.build_payload)."""
+    snap = ctx.snapshot(query.get("network"))
+    payload = build_payload(snap)
+    payload["network_id"] = snap.get("network_id", ctx.network_id)
+    return payload
+
+
+def api_networks(ctx: ApiContext, query: dict):
+    with ctx.open_store() as s:
+        nets = s.networks()
+    current = ctx.network_id if ctx.live else (ctx.network_id or (nets[0]["id"] if nets else None))
+    for n in nets:
+        n["current"] = n["id"] == current
+    return {"networks": nets, "current": current, "live": ctx.live}
+
+
+def api_events(ctx: ApiContext, query: dict):
+    """?mac=&limit=&network= — newest-first connection feed."""
+    limit = _int(query, "limit", 100, 1, 1000)
+    mac = query.get("mac") or None
+    if ctx.live and not query.get("network"):
+        return {"events": ctx.stats.recent_events(limit=limit, mac=mac), "live": True}
+    with ctx.open_store() as s:
+        nid = ctx.resolve_network(s, query)
+        events = s.recent_events(nid, limit=limit, mac=mac) if nid else []
+    return {"events": events, "network_id": nid, "live": False}
+
+
+def api_timeline(ctx: ApiContext, query: dict):
+    """?mac=&since=&network= — per-minute bytes for one device (default last 24h)."""
+    mac = (query.get("mac") or "").strip().lower()
+    if not mac:
+        return {"error": "mac is required", "points": []}
+    since = _float(query, "since", time.time() - 86400)
+    with ctx.open_store() as s:
+        nid = ctx.resolve_network(s, query)
+        points = s.device_timeline(nid, mac, since) if nid else []
+    if ctx.live and nid == ctx.network_id:
+        # add what hasn't been flushed to disk yet
+        ip_mac = ctx.stats.ip_to_mac()
+        by_minute = {p["minute"]: p for p in points}
+        for (ip, minute), (up, down) in ctx.stats.peek_buckets().items():
+            if ip_mac.get(ip) != mac or minute < int(since // 60):
+                continue
+            p = by_minute.setdefault(minute, {"minute": minute, "ts": minute * 60,
+                                              "bytes_up": 0, "bytes_down": 0})
+            p["bytes_up"] += up
+            p["bytes_down"] += down
+        points = sorted(by_minute.values(), key=lambda p: p["minute"])
+    return {"mac": mac, "network_id": nid, "since": since, "points": points}
+
+
+API_ROUTES: Dict[str, Callable[[ApiContext, dict], object]] = {
+    "/api/stats": api_stats,
+    "/api/networks": api_networks,
+    "/api/events": api_events,
+    "/api/timeline": api_timeline,
+}
 
 
 class _Handler(BaseHTTPRequestHandler):
-    provider = None        # set on the subclass in make_server
-    allowed_hosts = None   # Host header values we answer; None = any
+    context: ApiContext = None   # type: ignore[assignment]  # set in make_server
+    allowed_hosts = None         # Host header values we answer; None = any
 
     def _host_ok(self) -> bool:
         """Refuse requests whose Host header isn't this machine.
@@ -57,21 +191,28 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             self._send(403, "text/plain", b"forbidden")
             return
-        if self.path == "/" or self.path.startswith("/?"):
+        parts = urlsplit(self.path)
+        if parts.path == "/":
             self._send(200, "text/html; charset=utf-8", _dashboard_html())
-        elif self.path.startswith("/api/stats"):
-            try:
-                payload = build_payload(self.provider())
-                self._send(200, "application/json", json.dumps(payload).encode())
-            except Exception as e:  # never 500 the dashboard to death
-                self._send(200, "application/json",
-                           json.dumps({"error": str(e), "devices": []}).encode())
-        else:
+            return
+        route = API_ROUTES.get(parts.path)
+        if route is None:
             self._send(404, "text/plain", b"not found")
+            return
+        query = {k: v[0] for k, v in parse_qs(parts.query).items() if v}
+        try:
+            body = route(self.context, query)
+        except Exception as e:  # never 500 the dashboard to death
+            body = {"error": str(e)}
+            if parts.path == "/api/stats":
+                body["devices"] = []
+        self._send(200, "application/json", json.dumps(body, default=str).encode())
 
 
 def make_server(provider, host: str = "127.0.0.1", port: int = 7777) -> ThreadingHTTPServer:
-    handler = type("Handler", (_Handler,), {"provider": staticmethod(provider)})
+    """`provider` is an ApiContext, or (legacy) a zero-arg snapshot callable."""
+    ctx = provider if isinstance(provider, ApiContext) else ApiContext(snapshot_fn=provider)
+    handler = type("Handler", (_Handler,), {"context": ctx})
     srv = ThreadingHTTPServer((host, port), handler)
     srv.daemon_threads = True
     if host not in ("0.0.0.0", "", "::"):
