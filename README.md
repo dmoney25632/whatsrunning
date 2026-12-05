@@ -105,6 +105,15 @@ whatsrunning networks
 
 # Monitor for a fixed time, then stop and restore automatically
 sudo whatsrunning spoof --duration 3h
+
+# List devices with what they are (kind, OS, maker); name / group / trust them
+whatsrunning devices
+whatsrunning devices rename 192.168.1.21 "Living Room TV"   # MAC or current IP
+whatsrunning devices group aa:bb:cc:dd:ee:ff Kids
+whatsrunning devices trust aa:bb:cc:dd:ee:ff                # or: untrust
+
+# One-time: download the full IEEE list of device makers (MAC prefixes)
+whatsrunning oui-update
 ```
 
 ### Scheduled, unattended monitoring
@@ -148,8 +157,59 @@ Roku  192.168.1.33  ↑781KB ↓42.9MB
      12x doubleclick.net                   Google · ads
 ```
 
-(Device names come from the router's reverse-DNS; where it gives none, the
-device's maker is shown instead. High-privacy categories are flagged in red.)
+(See [Knowing what each device is](#knowing-what-each-device-is) for where
+device names come from. High-privacy categories are flagged in red.)
+
+## Knowing what each device is
+
+Devices describe themselves on the local network all the time, and
+whatsrunning listens (passively — it never queries them or fetches anything):
+
+- **mDNS / Bonjour** — host names (`daytons-iphone.local`), service names
+  ("Dayton's MacBook Pro", "Living Room" for an AirPlay TV, a Chromecast's own
+  name) and model hints (`MacBookPro18,3`, `AppleTV11,1`, a printer's model).
+- **DHCP** — the host name a device asks for, its vendor class
+  (`MSFT 5.0`, `android-dhcp-14`) and its option list, which is characteristic
+  of its OS.
+- **SSDP / UPnP** — the software banner TVs, streamers, speakers and routers
+  announce (`Roku/9.4.0 UPnP/1.0`).
+- **NetBIOS** — Windows PC names.
+- **TLS** — a [JA4](https://github.com/FoxIO-LLC/ja4) fingerprint of how the
+  device's software opens HTTPS connections (the most common one is kept).
+
+These are broadcast/multicast, so they're picked up even from devices you
+aren't monitoring. Everything learned is sanitized (no control characters or
+markup) and stored as per-device facts.
+
+A small rules table,
+[`whatsrunning/data/fingerprints.json`](whatsrunning/data/fingerprints.json),
+combines those clues with the maker of the device's network chip into a
+**kind** (phone, laptop, TV, speaker, camera, printer, console, smart-home,
+router...), an **OS** guess and a **model** where one was announced, with a
+confidence. Weights are deliberately modest and contradicting clues lower the
+confidence — a maker alone is a hint, not proof; `devices` marks low-confidence
+guesses with `?`. It's plain JSON, so new rules are easy to add.
+
+**How a device's name is chosen** (the same everywhere — live view, report,
+dashboard, alerts):
+
+1. your own name for it (`whatsrunning devices rename ...` or the dashboard)
+2. its mDNS friendly name ("Dayton's iPhone", "Kitchen TV")
+3. its DHCP host name
+4. its mDNS host name, then its NetBIOS name
+5. reverse DNS from the router
+6. "<model or kind> (<maker>)", e.g. "iPhone (Apple)", "Speaker (Sonos)"
+7. the maker, then the MAC address
+
+**Makers:** a built-in table names common home-device makers. Run
+`whatsrunning oui-update` once to download the full IEEE registry (~35,000
+makers, to `~/.whatsrunning/oui.csv`) so every device gets a maker. Phones that
+use a private (randomized) Wi-Fi address show as such — no maker can be known.
+
+**Your own notes:** `whatsrunning devices` lists every device on a network
+(`--network ID`) with name, kind, OS, maker, MAC, last IP, last seen, group and
+trusted. `rename`, `group`, `trust` and `untrust` take a MAC or the current IP;
+`""` clears a name or group.
 
 ## Countries & alerts
 
@@ -338,7 +398,8 @@ registration:
 
 - **Analyzers** (`whatsrunning/analyzers/`): each is a callable
   `(pkt, ctx) -> None` run on every captured packet (DNS queries and
-  answers, TLS SNI, byte accounting ship by default). `ctx` gives
+  answers, TLS SNI and JA4, byte accounting, mDNS / DHCP / SSDP / NetBIOS
+  name learning and device identification ship by default). `ctx` gives
   `stats`, `our_ip`, `our_mac`, `is_lan(ip)`, `device_ip_for(pkt)`. Register
   in `DEFAULT_ANALYZERS`; a failing analyzer is counted and skipped, never
   stops capture.
@@ -357,7 +418,11 @@ registration:
   `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`,
   `/api/alerts?since=&severity=&kind=&mac=`, and from `insights_api.py`:
   `/api/apps?mac=&days=`, `/api/companies?days=`, `/api/privacy?days=`,
-  `/api/digest?days=`.
+  `/api/digest?days=`. Writes go in
+  `API_POST_ROUTES` (`fn(ctx, body) -> (status, json)`): `POST /api/device`
+  `{"id": MAC|IP, "label"?, "group"?, "trusted"?}` sets your notes on a
+  device. POSTs must be JSON and same-origin (`Origin` / `Sec-Fetch-Site`),
+  on top of the Host-header check every request gets.
 - **Periodic checks** (`checks.py`): `PERIODIC_CHECKS` factories
   `(stats, store, network_id, config) -> check(now)` run on the main thread
   during `spoof`, for detectors that need stored history (the watchdog's
@@ -365,6 +430,14 @@ registration:
 - **Insights** (`insights.py`, `digest.py`, `export.py`, `ask.py`): app
   sessionizing, companies, privacy score, digest, export and the opt-in
   `ask` — all read-only over the store, returning plain dicts.
+- **Device identity** (`identity.py`): `identify(device, facts)` -> kind /
+  os / model / confidence from the rules in `data/fingerprints.json`;
+  `display_name(device, facts)` is the one naming function. The passive
+  analyzers (`mdns`, `dhcp`, `ssdp`, `netbios`, `ja4`) store facts such as
+  `mdns_name`, `mdns_hostname`, `mdns_model`, `mdns_services`,
+  `dhcp_hostname`, `dhcp_vendor_class`, `dhcp_fingerprint`, `ssdp_server`,
+  `ssdp_type`, `netbios_name`, `ja4`; the `identity` analyzer turns them into
+  `kind`, `os`, `model`, `identity_confidence` facts every 10 seconds.
 - **Alerts** (`alerts.py`): `ALERT_SINKS` receive every new alert
   (severity info / warn / high).
 - **Data model** (`store.py`, SQLite schema v3): `networks`, `devices`
@@ -373,7 +446,9 @@ registration:
   `device_countries`, `alerts`, `sessions`, `traffic_buckets` (bytes per
   device per minute), `events` (the connection feed, pruned after 7 days by
   default) and `dns_answers` (remote IP -> name). Older databases are
-  upgraded in place; their data becomes the "legacy" network.
+  upgraded in place; their data becomes the "legacy" network. A device first
+  stored as `ip:<addr>` (MAC not yet known) is merged into its MAC's row once
+  the MAC is learned.
 
 ## Status
 

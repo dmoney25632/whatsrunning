@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import knowledge, geo
+from . import identity, knowledge, geo
 
 
 def build_payload(snap: dict) -> dict:
@@ -53,9 +53,18 @@ def build_payload(snap: dict) -> dict:
         codes = snap.get("device_countries", {}).get(ip, [])
         countries = [{"code": c, "name": geo.country_name(c)} for c in codes]
 
+        who = identity.annotate(dict(meta), snap.get("facts", {}).get(ip))
+
         devices.append({
             "ip": ip,
-            "name": meta.get("name") or meta.get("vendor") or "unknown device",
+            "name": who["name"],
+            "kind": who["kind"],
+            "os": who["os"],
+            "model": who["model"],
+            "identity_confidence": who["identity_confidence"],
+            "user_label": meta.get("user_label", ""),
+            "group": meta.get("group", ""),
+            "trusted": meta.get("trusted"),
             "vendor": meta.get("vendor", ""),
             "mac": meta.get("mac", ""),
             "id": meta.get("id") or meta.get("mac") or "",   # device key for /api/events, /api/timeline

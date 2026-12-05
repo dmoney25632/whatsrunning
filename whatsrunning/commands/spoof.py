@@ -194,6 +194,7 @@ def run(args) -> None:
                     baseline_devices=store.known_device_ips(network_id),
                     baseline_macs=store.known_device_macs(network_id),
                     known_countries_by_mac=store.known_countries_by_mac(network_id))
+    stats.set_labels(store.device_labels(network_id))     # your names for devices
     if gdb is None:
         print("  (no GeoIP data yet — run `whatsrunning geoip-update` for country info)")
     if args.notify or cfg.get("notify"):

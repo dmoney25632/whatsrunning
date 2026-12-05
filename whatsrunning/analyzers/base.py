@@ -41,6 +41,8 @@ class CaptureContext:
     gateway_mac  the router's MAC, lowercase (str or None)
     network_id   id of the network being monitored (router MAC) or None
     config       the loaded config dict (see config.py); {} if none
+    client_hello (pkt, device ip, ClientHello bytes) set by tls_sni for the
+                 current packet when it completes a hello (read by ja4)
     """
 
     def __init__(self, stats, our_ip: Optional[str] = None, our_mac: Optional[str] = None,
@@ -53,6 +55,7 @@ class CaptureContext:
         self.gateway_mac = (gateway_mac or "").lower() or None
         self.network_id = network_id
         self.config = config or {}
+        self.client_hello = None
 
     def is_lan(self, ip: str) -> bool:
         return is_lan(ip)

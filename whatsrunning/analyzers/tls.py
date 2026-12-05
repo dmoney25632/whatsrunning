@@ -34,12 +34,23 @@ class TlsSniAnalyzer:
         payload = bytes(pkt[TCP].payload)
         if not payload:
             return
-        name = self.sni_from_segment((src, pkt[TCP].sport, dst), payload)
+        hello = self.hello_from_segment((src, pkt[TCP].sport, dst), payload)
+        if hello is None:
+            return
+        # Expose the complete hello to analyzers that run after this one
+        # for the same packet (e.g. ja4); never stored.
+        ctx.client_hello = (pkt, src, hello)
+        name = extract_sni(hello)
         if name:
             ctx.stats.record_sni(src, name, remote_ip=dst, remote_port=443)
 
     def sni_from_segment(self, key: tuple, payload: bytes) -> str | None:
-        """SNI from a ClientHello, reassembling it if it spans TCP segments.
+        """SNI from a ClientHello, reassembling it if it spans TCP segments."""
+        hello = self.hello_from_segment(key, payload)
+        return extract_sni(hello) if hello is not None else None
+
+    def hello_from_segment(self, key: tuple, payload: bytes) -> bytes | None:
+        """The complete ClientHello record, reassembling it across segments.
 
         Modern clients (post-quantum key shares, many extensions) often send a
         ClientHello bigger than one segment, and with randomized extension
@@ -59,7 +70,7 @@ class TlsSniAnalyzer:
                 while len(self._hello_bufs) > _MAX_PENDING:
                     self._hello_bufs.popitem(last=False)
             return None
-        return extract_sni(payload)
+        return payload
 
 
 def hello_len(payload: bytes) -> int | None:

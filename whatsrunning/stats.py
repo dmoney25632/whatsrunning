@@ -56,6 +56,7 @@ class LiveStats:
         self.remote_names: dict[str, str] = {}            # remote ip -> hostname
         self._remote_from_sni: set = set()                # remote ips named by SNI (preferred)
         self.events: deque = deque(maxlen=_MAX_RECENT_EVENTS)
+        self.labels: dict[str, dict] = {}                 # mac -> the owner's label/group/trusted
 
         # geo + alerts
         self.geo = None                                   # callable ip -> code|None
@@ -96,6 +97,24 @@ class LiveStats:
                                       "name": getattr(d, "name", "")}
                 self._baseline_devices.add(d.ip)   # known at start, never "new"
                 self._d_dirty.add(d.ip)
+
+    def set_labels(self, labels: dict) -> None:
+        """The owner's notes per MAC: {mac: {"user_label", "group", "trusted"}}."""
+        with self._lock:
+            for mac, fields in (labels or {}).items():
+                self.labels[_norm_mac(mac)] = dict(fields)
+
+    def set_label(self, mac: str, label: str | None = None, grp: str | None = None,
+                  trusted: bool | None = None) -> None:
+        """Update one device's notes (None leaves a field unchanged)."""
+        with self._lock:
+            cur = self.labels.setdefault(_norm_mac(mac), {})
+            if label is not None:
+                cur["user_label"] = label
+            if grp is not None:
+                cur["group"] = grp
+            if trusted is not None:
+                cur["trusted"] = bool(trusted)
 
     # -- identity ------------------------------------------------------------
     def learn_mac(self, ip: str, mac: str) -> None:
@@ -297,9 +316,22 @@ class LiveStats:
             self._event_seen = {kk: t for kk, t in self._event_seen.items() if t >= cutoff}
         self._event(ip, kind, now, **fields)
 
+    def _latest_facts(self, ip: str) -> dict:
+        latest: dict = {}
+        for (key, _src), (value, ts) in self.facts.get(ip, {}).items():
+            if key not in latest or ts >= latest[key][1]:
+                latest[key] = (value, ts)
+        return {k: v for k, (v, _t) in latest.items()}
+
+    def _labeled(self, meta: dict) -> dict:
+        out = dict(meta)
+        out.update(self.labels.get(meta.get("mac") or "", {}))
+        return out
+
     def _add_alert(self, kind: str, ip: str, detail: str, severity: str = "info") -> dict:
+        from .identity import display_name
         meta = self.devices.get(ip, {})
-        name = meta.get("name") or meta.get("vendor") or ip
+        name = display_name({**self._labeled(meta), "ip": ip}, self._latest_facts(ip))
         alert = {"ts": time.time(), "kind": kind, "ip": ip, "mac": meta.get("mac") or None,
                  "name": name, "detail": detail, "severity": severity}
         self.alerts.append(alert)
@@ -387,19 +419,19 @@ class LiveStats:
                     break
             return out
 
+    def identity_inputs(self) -> dict:
+        """{ip: (device meta, latest facts)} for every device with facts."""
+        with self._lock:
+            return {ip: (dict(self.devices.get(ip) or {}), self._latest_facts(ip))
+                    for ip in self.facts}
+
     def snapshot(self) -> dict:
         with self._lock:
-            facts = {}
-            for ip, entries in self.facts.items():
-                latest: dict = {}
-                for (key, _src), (value, ts) in entries.items():
-                    if key not in latest or ts >= latest[key][1]:
-                        latest[key] = (value, ts)
-                facts[ip] = {k: v for k, (v, _t) in latest.items()}
+            facts = {ip: self._latest_facts(ip) for ip in self.facts}
             return {
                 "started": self.started,
                 "packets": self.packets,
-                "devices": {ip: dict(m) for ip, m in self.devices.items()},
+                "devices": {ip: self._labeled(m) for ip, m in self.devices.items()},
                 "bytes_up": dict(self.bytes_up),
                 "bytes_down": dict(self.bytes_down),
                 "sni": {ip: dict(c) for ip, c in self.sni.items()},
