@@ -283,12 +283,56 @@ detector is `lan_scan`, the plaintext one `insecure_protocols`).
 
 ## Web dashboard
 
-`whatsrunning ui` serves a local dashboard (devices sorted by traffic, a
-category bar per device, and labeled top destinations) at
-`http://127.0.0.1:7777`. It reads the stored data, needs no root, and is bound
-to localhost — it never leaves your machine. Add `--ui` to `spoof` to get the
-same page updating live while you monitor. Standard-library only; no extra
+`whatsrunning ui` serves a local dashboard at `http://127.0.0.1:7777`. It
+reads the stored data, needs no root, and is bound to localhost — it never
+leaves your machine. Add `--ui` to `spoof` to get the same page updating live
+while you monitor (every 2 seconds; stored data refreshes every 30 seconds,
+and a hidden browser tab stops polling). Standard-library only; no extra
 dependencies.
+
+**Try it without a network:**
+
+```bash
+whatsrunning ui --demo          # then open http://127.0.0.1:7777
+```
+
+`--demo` generates a realistic, entirely made-up dataset — two homes, a dozen
+devices (TV, phones, tablet, laptops, a camera, speakers, a console, smart
+plugs), two weeks of per-minute traffic with daily rhythms, apps, companies,
+countries and alerts of every severity — into a temporary file that is
+deleted when you stop. Your own data is never read or written, and the page
+is labeled "Demo data" throughout. `--seed N` picks a different (but
+repeatable) dataset.
+
+What each view shows:
+
+- **Overview** — a network switcher (remembered), whether you're watching
+  live or stored data, today's headline numbers (devices, traffic today vs.
+  yesterday by the same time, alerts needing attention), household traffic
+  over the last hour / 24 hours / 7 days, the busiest devices and the apps in
+  use today, and the latest alerts.
+- **Devices** — every device with its kind icon, maker, last seen, traffic and
+  privacy score; search, filter by group / type / trusted, sort any column.
+- **Device page** — rename it, set its group, mark it trusted (saved with your
+  other notes); what it is (kind, system, model) with an honest confidence
+  and the clues behind the guess; its traffic over time; estimated app time;
+  what its traffic is for; top destinations with company and category;
+  countries (new ones flagged); its alerts and recent connections.
+- **Live feed** — every lookup and connection as it happens, filterable by
+  device, kind and text, with a pause button.
+- **Alerts** — every alert with its severity, a plain-English title and why it
+  matters; filter to what needs attention.
+- **Privacy** — the companies receiving data from your home, and each
+  device's privacy score with the reasons behind it.
+- **Weekly digest** — the digest (day / week / 30 days) laid out as a page.
+
+Charts are hand-drawn SVG with hover and keyboard read-outs and a "Show as
+table" view; the page follows your system's light or dark mode and works on a
+phone. It is one self-contained file — no external scripts, fonts or images —
+served with a strict Content-Security-Policy (per-response nonce, nothing
+loaded from elsewhere, no framing). Everything shown that came from a device
+on the network (names, host names, banners) is inserted as plain text, never
+as markup.
 
 ## Domain knowledge base
 
@@ -423,10 +467,15 @@ registration:
   macOS, Linux and Windows implemented.
 - **Dashboard API** (`server.py`): `API_ROUTES` maps `/api/<name>` to
   `fn(ctx, query)`. Built in: `/api/stats`, `/api/networks`,
-  `/api/events?mac=&limit=`, `/api/timeline?mac=&since=`,
-  `/api/alerts?since=&severity=&kind=&mac=`, and from `insights_api.py`:
-  `/api/apps?mac=&days=`, `/api/companies?days=`, `/api/privacy?days=`,
-  `/api/digest?days=`. Writes go in
+  `/api/events?mac=&limit=` (each event labeled with company / category),
+  `/api/timeline?mac=&since=&bucket=`,
+  `/api/alerts?since=&severity=&kind=&mac=` (each with a `title`, `summary`
+  and `why`), from `insights_api.py`: `/api/apps?mac=&days=`,
+  `/api/companies?days=`, `/api/privacy?days=`, `/api/digest?days=`, and
+  from `overview_api.py`: `/api/overview` (today's headline numbers),
+  `/api/household?since=&bucket=` (bytes over time across every device) and
+  `/api/device_info?mac=` (identity with confidence and its clues, notes,
+  first / last seen, countries). Every route takes `network=`. Writes go in
   `API_POST_ROUTES` (`fn(ctx, body) -> (status, json)`): `POST /api/device`
   `{"id": MAC|IP, "label"?, "group"?, "trusted"?}` sets your notes on a
   device. POSTs must be JSON and same-origin (`Origin` / `Sec-Fetch-Site`),

@@ -51,7 +51,7 @@ def _night_minutes(store, nid, since, until) -> Counter:
 
 
 def build(store, network_id: str | None = None, days: float = 7,
-          now: float | None = None) -> dict:
+          now: float | None = None, names: dict | None = None) -> dict:
     nid = insights.resolve_network(store, network_id)
     until = now or time.time()
     since = until - days * 86400
@@ -63,7 +63,7 @@ def build(store, network_id: str | None = None, days: float = 7,
            "privacy_changes": [], "unusual_hours": []}
     if nid is None:
         return out
-    names = insights.device_names(store, nid)
+    names = names if names is not None else insights.device_names(store, nid)
 
     cur = _traffic(store, nid, since, until)
     prev = _traffic(store, nid, prev_since, since)
@@ -73,7 +73,7 @@ def build(store, network_id: str | None = None, days: float = 7,
         out["busiest"].append({"mac": mac, "name": insights.name_for(names, mac),
                                "bytes": int(b), "previous_bytes": int(prev.get(mac, 0))})
 
-    usage = insights.app_usage(store, nid, days=days, now=until)
+    usage = insights.app_usage(store, nid, days=days, now=until, names=names)
     for dev in usage["devices"]:
         out["apps"].append({"mac": dev["mac"], "name": dev["name"],
                             "top": [{"app": a["app"], "minutes": a["minutes"],
@@ -94,19 +94,21 @@ def build(store, network_id: str | None = None, days: float = 7,
 
     sev: Counter = Counter()
     recent = []
-    for ts, kind, severity, name, detail in store.db.execute(
-            "SELECT ts, kind, severity, name, detail FROM alerts WHERE network_id=? AND ts>=? "
+    for ts, kind, severity, name, detail, amac in store.db.execute(
+            "SELECT ts, kind, severity, name, detail, mac FROM alerts WHERE network_id=? AND ts>=? "
             "AND ts<? ORDER BY ts DESC", (nid, since, until)):
         sev[severity or "info"] += 1
         if len(recent) < 10:
             text = (f"reached a new country: {geo.country_name(detail)}"
                     if kind == "new_country" else (detail or kind))
-            recent.append({"ts": ts, "kind": kind, "severity": severity, "name": name,
-                           "text": text})
+            recent.append({"ts": ts, "kind": kind, "severity": severity,
+                           "name": names.get(amac) or name, "mac": amac, "text": text})
     out["alerts"] = {"count": sum(sev.values()), "by_severity": dict(sev), "recent": recent}
 
-    now_p = {d["mac"]: d for d in insights.privacy(store, nid, days=days, now=until)["devices"]}
-    was_p = {d["mac"]: d for d in insights.privacy(store, nid, days=days, now=since)["devices"]}
+    now_p = {d["mac"]: d for d in
+             insights.privacy(store, nid, days=days, now=until, names=names)["devices"]}
+    was_p = {d["mac"]: d for d in
+             insights.privacy(store, nid, days=days, now=since, names=names)["devices"]}
     for mac, d in now_p.items():
         if d["score"] is None:
             continue

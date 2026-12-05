@@ -72,6 +72,11 @@ def api_alerts(ctx, query: dict):
         nid = ctx.resolve_network(s, query)
         rows = s.query_alerts(nid, since=since, severities=sevs, kind=kind, mac=mac,
                               limit=limit) if nid else []
+        if rows:                           # name devices as they're known now
+            from ..insights import display_names
+            names = display_names(s, nid)
+            for a in rows:
+                a["name"] = names.get(a.get("mac")) or a.get("name")
     if ctx.live and nid == ctx.network_id:
         seen = {_key(a) for a in rows}
         for a in ctx.stats.snapshot().get("alerts", []):
@@ -88,7 +93,8 @@ def api_alerts(ctx, query: dict):
             rows.append(dict(a, network_id=nid))
         rows.sort(key=lambda a: a.get("ts") or 0, reverse=True)
         rows = rows[:limit]
-    from ..alerts import alert_text
+    from ..alerts import alert_explain, alert_text
     for a in rows:
         a["text"] = alert_text(a)
+        a.update(alert_explain(a))         # title / summary / why, for the dashboard
     return {"alerts": rows, "network_id": nid, "live": ctx.live}

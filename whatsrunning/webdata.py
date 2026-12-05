@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from . import identity, knowledge, geo
+from . import identity, knowledge, geo, vendors
 
 
 def build_payload(snap: dict) -> dict:
@@ -66,6 +66,11 @@ def build_payload(snap: dict) -> dict:
             "group": meta.get("group", ""),
             "trusted": meta.get("trusted"),
             "vendor": meta.get("vendor", ""),
+            # the maker to show: the stored vendor, else the OUI table (which also
+            # recognizes private / randomized addresses)
+            "maker": meta.get("vendor") or (vendors.lookup(meta.get("mac") or "")
+                                            if meta.get("mac") else ""),
+            "last_seen": snap.get("last_seen", {}).get(ip),
             "mac": meta.get("mac", ""),
             "id": meta.get("id") or meta.get("mac") or "",   # device key for /api/events, /api/timeline
             "bytes_up": up,

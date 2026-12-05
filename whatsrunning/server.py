@@ -20,6 +20,7 @@ is this machine (DNS-rebinding defense) — the dashboard never leaves it.
 from __future__ import annotations
 
 import json
+import secrets
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,12 +30,24 @@ from urllib.parse import parse_qs, urlsplit
 
 from .webdata import build_payload
 from .watchdog.api import api_alerts
-from . import insights_api
+from . import insights_api, overview_api
 
 try:
     from importlib.resources import files as _files
 except ImportError:  # pragma: no cover
     _files = None
+
+
+NONCE_PLACEHOLDER = b"__CSP_NONCE__"
+
+
+def content_security_policy(nonce: str) -> str:
+    """The dashboard page's CSP: its own inline script/style (by nonce) and
+    same-origin API calls; nothing else loads, nothing frames it."""
+    return ("default-src 'none'; "
+            f"script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "img-src 'self' data:; connect-src 'self'; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def _dashboard_html() -> bytes:
@@ -52,12 +65,14 @@ class ApiContext:
                 (None = most recently seen network)
     db_path     the SQLite file (None = the default ~/.whatsrunning/data.db)
     live        True in a live session
+    demo        True when serving the synthetic `ui --demo` dataset
     """
 
     def __init__(self, stats=None, network_id: str | None = None,
                  db_path: Path | str | None = None,
-                 snapshot_fn: Callable[[], dict] | None = None):
+                 snapshot_fn: Callable[[], dict] | None = None, demo: bool = False):
         self.stats = stats
+        self.demo = demo            # serving the synthetic `ui --demo` dataset
         self.network_id = network_id
         self.db_path = db_path
         self._snapshot_fn = snapshot_fn
@@ -116,23 +131,37 @@ def api_networks(ctx: ApiContext, query: dict):
     current = ctx.network_id if ctx.live else (ctx.network_id or (nets[0]["id"] if nets else None))
     for n in nets:
         n["current"] = n["id"] == current
-    return {"networks": nets, "current": current, "live": ctx.live}
+    return {"networks": nets, "current": current, "live": ctx.live,
+            "demo": getattr(ctx, "demo", False)}
+
+
+def _label_events(events: list) -> list:
+    """Add the knowledge base's company / category / risk for each event's host."""
+    from . import knowledge
+    for e in events:
+        lab = knowledge.classify(e.get("host") or "")
+        e["company"], e["category"], e["risk"] = lab.company, lab.category, lab.risk
+    return events
 
 
 def api_events(ctx: ApiContext, query: dict):
-    """?mac=&limit=&network= — newest-first connection feed."""
+    """?mac=&limit=&network= — newest-first connection feed. Each event also
+    carries the knowledge base's company / category / risk for its host."""
     limit = _int(query, "limit", 100, 1, 1000)
     mac = query.get("mac") or None
     if ctx.live and not query.get("network"):
-        return {"events": ctx.stats.recent_events(limit=limit, mac=mac), "live": True}
+        return {"events": _label_events(ctx.stats.recent_events(limit=limit, mac=mac)),
+                "live": True}
     with ctx.open_store() as s:
         nid = ctx.resolve_network(s, query)
         events = s.recent_events(nid, limit=limit, mac=mac) if nid else []
-    return {"events": events, "network_id": nid, "live": False}
+    return {"events": _label_events(events), "network_id": nid, "live": False}
 
 
 def api_timeline(ctx: ApiContext, query: dict):
-    """?mac=&since=&network= — per-minute bytes for one device (default last 24h)."""
+    """?mac=&since=&network=&bucket= — per-minute bytes for one device (default
+    last 24h). With `bucket` (seconds, a multiple of 60) the minutes are summed
+    into buckets and empty buckets are filled with zeros."""
     mac = (query.get("mac") or "").strip().lower()
     if not mac:
         return {"error": "mac is required", "points": []}
@@ -152,6 +181,20 @@ def api_timeline(ctx: ApiContext, query: dict):
             p["bytes_up"] += up
             p["bytes_down"] += down
         points = sorted(by_minute.values(), key=lambda p: p["minute"])
+    bucket = int(_float(query, "bucket", 0)) // 60 * 60
+    if bucket:
+        now = time.time()
+        bucket = max(bucket, int((now - since) / 2000) // 60 * 60 or 60)
+        start = int(since // bucket) * bucket
+        sums = {t: [0, 0] for t in range(start, int(now) + 1, bucket)}
+        for p in points:
+            t = p["ts"] // bucket * bucket
+            if t in sums:
+                sums[t][0] += p["bytes_up"]
+                sums[t][1] += p["bytes_down"]
+        return {"mac": mac, "network_id": nid, "since": since, "bucket": bucket,
+                "points": [{"ts": t, "bytes_up": v[0], "bytes_down": v[1]}
+                           for t, v in sorted(sums.items())]}
     return {"mac": mac, "network_id": nid, "since": since, "points": points}
 
 
@@ -162,6 +205,7 @@ API_ROUTES: Dict[str, Callable[[ApiContext, dict], object]] = {
     "/api/timeline": api_timeline,
     "/api/alerts": api_alerts,
     **insights_api.ROUTES,      # /api/apps, /api/companies, /api/privacy, /api/digest
+    **overview_api.ROUTES,      # /api/overview, /api/household, /api/device_info
 }
 
 # Writes. Each is `fn(ctx, body: dict) -> (status, JSON-able)`. Only reached
@@ -191,12 +235,18 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):  # keep the terminal clean
         pass
 
-    def _send(self, code: int, ctype: str, body: bytes) -> None:
+    def _send(self, code: int, ctype: str, body: bytes, csp: str | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy",
+                         csp or "default-src 'none'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -205,8 +255,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(403, "text/plain", b"forbidden")
             return
         parts = urlsplit(self.path)
-        if parts.path == "/":
-            self._send(200, "text/html; charset=utf-8", _dashboard_html())
+        if parts.path in ("/", "/index.html"):
+            nonce = secrets.token_urlsafe(18)
+            page = _dashboard_html().replace(NONCE_PLACEHOLDER, nonce.encode())
+            self._send(200, "text/html; charset=utf-8", page, csp=content_security_policy(nonce))
             return
         route = API_ROUTES.get(parts.path)
         if route is None:

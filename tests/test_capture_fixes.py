@@ -231,6 +231,8 @@ def test_dashboard_rejects_foreign_host_header():
 
 
 def test_dashboard_escapes_untrusted_strings():
+    # The dashboard builds the page from DOM nodes: API strings only ever
+    # become text nodes / textContent, never markup (see test_dashboard_ui.py).
     html = server._dashboard_html().decode()
-    assert "function esc(" in html
-    assert "${dev.name}" not in html and "${t.name}" not in html and "${a.name}" not in html
+    assert "innerHTML" not in html and "insertAdjacentHTML" not in html
+    assert "textContent" in html and "createTextNode" in html
