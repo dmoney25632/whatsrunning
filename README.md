@@ -33,6 +33,14 @@ the router.
 
 ## Install
 
+Cleanest, puts `whatsrunning` on your PATH (so `sudo whatsrunning` works):
+
+```bash
+pipx install .
+```
+
+Or in a virtual environment for development:
+
 ```bash
 python3 -m venv .venv
 ./.venv/bin/pip install -e .
@@ -47,8 +55,8 @@ whatsrunning detect
 # 2. Inventory the devices on it
 sudo whatsrunning discover
 
-# 3. Monitor the network (it shows you the network and asks you to confirm
-#    by typing the router's IP, then lists the devices and asks again)
+# 3. Monitor the network (shows the network and asks you to confirm by typing
+#    the router's IP, lists the devices, then opens a LIVE view in the terminal)
 sudo whatsrunning spoof
 
 # 4. Reprint the summary any time
@@ -58,17 +66,30 @@ whatsrunning report
 whatsrunning classify nflxvideo.net scribe.logs.roku.com samsungacr.com
 ```
 
-A summary looks like this:
+### The live view
+
+While `spoof` runs, the terminal refreshes once a second with devices sorted by
+traffic. Press **Ctrl-C** to stop — it restores the network, saves the session,
+and prints the full report. The live view looks like this:
 
 ```
-192.168.1.21  [Samsung TV]  ac:5f:3e:11:22:33
-    traffic: 4.8MB up / 1.1GB down
-    activity: Video 49%, Tracking! 33%, Ads 18%
-    top destinations:
-          60x  ipv4.lax.nflxvideo.net           Netflix · video
-          40x  samsungacr.com                   Samsung · tracking !
-          22x  ads.samsungads.com               Samsung · ads
+whatsrunning  ·  live  ·  3:12 elapsed  ·  18,422 packets  ·  2 devices
+Ctrl-C to stop, restore the network, and print the full report.
+
+living-room-tv  192.168.1.21  ↑4.8MB ↓1.1GB
+   Video 49%  Tracking 33%  Ads 18%
+     60x ipv4.lax.nflxvideo.net            Netflix · video
+     40x samsungacr.com                    Samsung · tracking !
+     22x ads.samsungads.com                Samsung · ads
+
+Roku  192.168.1.33  ↑781KB ↓42.9MB
+   Telemetry 71%  Ads 29%
+     30x scribe.logs.roku.com              Roku · telemetry
+     12x doubleclick.net                   Google · ads
 ```
+
+(Device names come from the router's reverse-DNS; where it gives none, the
+device's maker is shown instead. High-privacy categories are flagged in red.)
 
 ## Domain knowledge base
 
@@ -87,9 +108,10 @@ Root is required for packet capture and ARP, the same as Wireshark/tcpdump.
 
 ## Status
 
-v0.2 — laptop-based monitoring (`detect`, `discover`, `spoof`, `report`,
-`classify`) plus a curated domain knowledge base that labels every connection.
-Data is stored locally in `~/.whatsrunning/data.db`.
+v0.3 — laptop-based monitoring with a live terminal view (`detect`, `discover`,
+`spoof`, `report`, `classify`), a thread-safe in-memory aggregator, and a
+curated domain knowledge base that labels every connection. Data is stored
+locally in `~/.whatsrunning/data.db`.
 
 ### Known limits (honest ones)
 
@@ -97,5 +119,17 @@ Data is stored locally in `~/.whatsrunning/data.db`.
   redirection; it may be unreliable or not start.
 - Routing a whole home through a laptop's Wi-Fi is slower than the real
   router; this is a monitoring tool, not something to leave on permanently.
-- Devices that hard-code their own DNS (some TVs, Chromecasts) reveal less.
-- macOS and Linux only for now (Windows needs Npcap).
+- Devices that hard-code their own DNS (some TVs, Chromecasts) reveal less,
+  and DNS-over-HTTPS hides lookups (the TLS SNI still shows the resolver).
+- **macOS** is the primary target. **Linux** works best-effort (network
+  detection falls back to scapy's routing table; forwarding uses
+  `net.ipv4.ip_forward`). **Windows** is not supported yet (needs Npcap).
+
+## Why Python, not npm
+
+Packet capture and ARP need raw sockets and `libpcap`, which Python (via scapy)
+handles cleanly and Node does not without fragile native add-ons. So the engine
+is Python and installs from source today; `pipx install .` gives you a clean
+`whatsrunning` on your PATH. A thin `npx whatsrunning` wrapper that shells out
+to the Python engine is possible later, but it would still require Python — so
+the honest distribution path is PyPI/pipx, not npm.

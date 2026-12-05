@@ -23,8 +23,7 @@ def _human(n: float) -> str:
 def _names_for(db, table: str, ip: str) -> Counter:
     col = "server_name" if table == "sni" else "qname"
     rows = db.execute(
-        f"SELECT {col}, COUNT(*) FROM {table} WHERE client_ip=? GROUP BY {col}",
-        (ip,),
+        f"SELECT {col}, count FROM {table} WHERE client_ip=?", (ip,)
     ).fetchall()
     return Counter({name: c for name, c in rows})
 
@@ -40,11 +39,13 @@ def summary(store: Store) -> str:
     db = store.db
     lines: list[str] = []
 
-    devices = db.execute("SELECT ip, mac, vendor FROM devices ORDER BY ip").fetchall()
+    devices = db.execute(
+        "SELECT ip, mac, vendor, name FROM devices ORDER BY ip"
+    ).fetchall()
     flow_ips = {r[0] for r in db.execute("SELECT DISTINCT client_ip FROM flows")}
     known_ips = {d[0] for d in devices}
     for ip in sorted(flow_ips - known_ips):
-        devices.append((ip, "", ""))
+        devices.append((ip, "", "", ""))
 
     if not devices:
         return "No traffic captured yet."
@@ -55,8 +56,8 @@ def summary(store: Store) -> str:
 
     overall_companies: Counter = Counter()
 
-    for ip, mac, vendor in devices:
-        label = vendor or vendors.lookup(mac) or "unknown device"
+    for ip, mac, vendor, name in devices:
+        label = name or vendor or vendors.lookup(mac) or "unknown device"
         up, down = db.execute(
             "SELECT COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) "
             "FROM flows WHERE client_ip=?", (ip,)

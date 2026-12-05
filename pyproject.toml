@@ -1,6 +1,6 @@
 [project]
 name = "whatsrunning"
-version = "0.2.0"
+version = "0.3.0"
 description = "See what every device on your own home network is talking to."
 requires-python = ">=3.9"
 dependencies = ["scapy>=2.5"]

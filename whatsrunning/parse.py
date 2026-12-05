@@ -1,4 +1,4 @@
-"""Turn captured packets into meaningful records.
+"""Turn captured packets into meaningful records, fed into LiveStats.
 
 For each packet we work out which device it belongs to and record:
   - DNS queries   (which names a device looked up)
@@ -14,59 +14,53 @@ from __future__ import annotations
 from scapy.layers.dns import DNS, DNSQR
 from scapy.layers.inet import IP, TCP, UDP
 
-from .store import Store
+from .stats import LiveStats
 
 
 class PacketProcessor:
-    def __init__(self, store: Store, local_ips: set[str]):
-        # local_ips: addresses that are *this* Mac (so we can label direction);
-        # we attribute a flow to whichever endpoint is the LAN client.
-        self.store = store
-        self.local_ips = local_ips
-        self._since_commit = 0
+    """Callable passed to the sniffer as prn. Runs in the capture thread."""
+
+    def __init__(self, stats: LiveStats):
+        self.stats = stats
 
     def __call__(self, pkt) -> None:
+        self.stats.bump_packets()
         if IP not in pkt:
             return
         ip = pkt[IP]
         src, dst = ip.src, ip.dst
         size = len(pkt)
 
-        # DNS (usually UDP/53): record the question.
+        # DNS query (usually UDP/53): record the question against the asker.
         if UDP in pkt and pkt[UDP].dport == 53 and DNS in pkt:
             dns = pkt[DNS]
-            if dns.qr == 0 and dns.qdcount:  # a query, not a response
+            if dns.qr == 0 and dns.qdcount:
                 try:
                     qname = pkt[DNSQR].qname.decode(errors="ignore").rstrip(".")
-                    if qname:
-                        self.store.add_dns(src, qname)
+                    if qname and _is_lan(src):
+                        self.stats.record_dns(src, qname)
                 except Exception:
                     pass
 
         # TLS ClientHello on 443: pull the SNI (the destination site name).
-        if TCP in pkt and pkt[TCP].dport == 443 and bytes(pkt[TCP].payload):
-            name = _extract_sni(bytes(pkt[TCP].payload))
-            if name:
-                self.store.add_sni(src, name)
+        if TCP in pkt and pkt[TCP].dport == 443:
+            payload = bytes(pkt[TCP].payload)
+            if payload:
+                name = _extract_sni(payload)
+                if name and _is_lan(src):
+                    self.stats.record_sni(src, name)
 
-        # Flow byte accounting. The LAN-side endpoint is the "client".
         self._account(src, dst, pkt, size)
-
-        self._since_commit += 1
-        if self._since_commit >= 200:
-            self.store.commit()
-            self._since_commit = 0
 
     def _account(self, src: str, dst: str, pkt, size: int) -> None:
         proto = "tcp" if TCP in pkt else "udp" if UDP in pkt else "ip"
-        src_local = _is_lan(src)
-        dst_local = _is_lan(dst)
+        src_local, dst_local = _is_lan(src), _is_lan(dst)
         if src_local and not dst_local:
             port = pkt[TCP].dport if TCP in pkt else (pkt[UDP].dport if UDP in pkt else 0)
-            self.store.add_flow_bytes(src, dst, port, proto, up=size, down=0)
+            self.stats.record_flow(src, dst, port, proto, up=size, down=0)
         elif dst_local and not src_local:
             port = pkt[TCP].sport if TCP in pkt else (pkt[UDP].sport if UDP in pkt else 0)
-            self.store.add_flow_bytes(dst, src, port, proto, up=0, down=size)
+            self.stats.record_flow(dst, src, port, proto, up=0, down=size)
 
 
 def _is_lan(ip: str) -> bool:
@@ -98,7 +92,6 @@ def _extract_sni(payload: bytes) -> str | None:
             elen = int.from_bytes(payload[p+2:p+4], "big")
             p += 4
             if etype == 0x0000:  # server_name
-                # skip server_name_list length (2) + name type (1), then 2-byte name length
                 name_len = int.from_bytes(payload[p+3:p+5], "big")
                 name = payload[p+5:p+5+name_len]
                 return name.decode(errors="ignore") or None

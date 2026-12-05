@@ -64,13 +64,47 @@ def current_ssid(iface: str) -> str | None:
     return None
 
 
-def detect() -> NetworkInfo | None:
-    """Figure out the network this Mac is currently on. Returns None if offline."""
+def _detect_via_cli() -> tuple[str, str, str, int] | None:
+    """(iface, ip, gateway, prefix) using BSD/macOS CLIs, or None."""
     gw, iface = default_route()
     if not gw or not iface:
         return None
     ip, prefix = interface_ipv4(iface)
     if not ip or prefix is None:
+        return None
+    return iface, ip, gw, prefix
+
+
+def _detect_via_scapy() -> tuple[str, str, str, int] | None:
+    """(iface, ip, gateway, prefix) from scapy's routing table. Cross-platform.
+
+    Used as a fallback (e.g. on Linux, where the macOS CLIs don't apply).
+    """
+    try:
+        from scapy.config import conf
+        iface, local_ip, gateway = conf.route.route("0.0.0.0")
+        if not local_ip or local_ip == "0.0.0.0":
+            return None
+        prefix = 24  # sane default if we can't find the subnet route
+        for net_int, mask_int, gw, dev, out_ip, _metric in conf.route.routes:
+            if dev == iface and gw in ("0.0.0.0", "") and net_int != 0 and mask_int != 0:
+                if ipaddress.ip_address(local_ip) in ipaddress.ip_network(
+                        f"{ipaddress.ip_address(net_int)}/{bin(mask_int).count('1')}",
+                        strict=False):
+                    prefix = bin(mask_int).count("1")
+                    break
+        return iface, local_ip, (gateway or "0.0.0.0"), prefix
+    except Exception:
+        return None
+
+
+def detect() -> NetworkInfo | None:
+    """Figure out the network this machine is on. Returns None if offline."""
+    found = _detect_via_cli() or _detect_via_scapy()
+    if not found:
+        return None
+    iface, ip, gw, prefix = found
+    if not gw or gw == "0.0.0.0":
         return None
     net = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
     return NetworkInfo(

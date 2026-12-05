@@ -42,7 +42,7 @@ def test_report_labels(tmp_path):
     from whatsrunning.report import summary
 
     store = Store(tmp_path / "t.db")
-    store.upsert_device("aa:bb:cc:dd:ee:ff", "192.168.1.50", "Samsung")
+    store.upsert_device("192.168.1.50", "aa:bb:cc:dd:ee:ff", "Samsung")
     for _ in range(3):
         store.add_sni("192.168.1.50", "samsungacr.com")
     store.add_sni("192.168.1.50", "ipv4.lax.nflxvideo.net")

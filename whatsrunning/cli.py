@@ -55,8 +55,10 @@ def cmd_discover(_args) -> None:
 def cmd_spoof(args) -> None:
     _require_root()
     # Lazy imports: only pull in the capture engine when actually monitoring.
+    from . import live, monitor as mon_mod
     from .monitor import Monitor
     from .parse import PacketProcessor
+    from .stats import LiveStats
 
     info = net.detect()
     if not info:
@@ -71,35 +73,39 @@ def cmd_spoof(args) -> None:
 
     print("\n  Discovering devices...")
     devices = discover.scan(info.cidr, info.interface)
-    our_mac = discover.scan(f"{info.local_ip}/32", info.interface)
-    our_mac_str = our_mac[0].mac if our_mac else ""
+    by_ip = {d.ip: d for d in devices}
+    our_mac = mon_mod.own_mac(info.interface)
+    gateway_mac = by_ip[info.gateway_ip].mac if info.gateway_ip in by_ip else None
     targets = [d for d in devices if d.ip not in (info.gateway_ip, info.local_ip)]
+
     print(f"  Will monitor {len(targets)} device(s) (router and this Mac excluded):")
     for d in targets:
         print(f"    {d.ip:<16} {d.label}")
-    if not targets:
-        sys.exit("  No other devices found to monitor.")
     if input("\n  Start? [y/N]: ").strip().lower() != "y":
         sys.exit("  Cancelled — nothing was changed.")
 
+    stats = LiveStats()
+    stats.set_devices(devices)
+    processor = PacketProcessor(stats)
+    mon = Monitor(info.interface, info.gateway_ip, targets, processor,
+                  our_mac=our_mac, gateway_mac=gateway_mac)
+
+    problem = mon.preflight()
+    if problem:
+        sys.exit(f"  Can't start safely: {problem}. Nothing was changed.")
+
     store = Store()
-    for d in devices:
-        store.upsert_device(d.mac, d.ip, d.vendor)
-    store.commit()
-
-    processor = PacketProcessor(store, local_ips={info.local_ip})
-    mon = Monitor(info.interface, info.gateway_ip, targets, processor, our_mac_str)
-
-    print("\n  Starting. Enabling forwarding so nothing drops... (Ctrl-C to stop)\n")
     try:
         mon.start()
-        mon.sniff_forever()
+        live.run_live(stats, mon.stopped)   # renders until Ctrl-C
     except KeyboardInterrupt:
-        print("\n  Stopping — restoring the network...")
+        mon.stop()
     finally:
+        print("\n  Stopping — restoring the network...")
         mon.teardown()
+        store.persist_snapshot(stats.snapshot())
         store.close()
-        print("  Done. Network restored.\n")
+        print("  Done. Network restored. Saved to ~/.whatsrunning/data.db\n")
         print(report.summary(Store()))
 
 

@@ -1,4 +1,10 @@
-"""Local SQLite storage. Everything stays on your machine in one file."""
+"""Local SQLite storage. Everything stays on your machine in one file.
+
+Counts are aggregated (one row per name with a running count), so the whole
+of a monitoring session persists compactly and `report` reads it back fast.
+All access is expected from a single thread (the main thread); the live
+capture thread writes to the in-memory aggregator in stats.py instead.
+"""
 
 from __future__ import annotations
 
@@ -10,21 +16,24 @@ DEFAULT_DB = Path.home() / ".whatsrunning" / "data.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
-    mac TEXT PRIMARY KEY,
-    ip TEXT,
+    ip TEXT PRIMARY KEY,
+    mac TEXT,
     vendor TEXT,
+    name TEXT,
     first_seen REAL,
     last_seen REAL
 );
 CREATE TABLE IF NOT EXISTS dns (
-    ts REAL,
     client_ip TEXT,
-    qname TEXT
+    qname TEXT,
+    count INTEGER,
+    PRIMARY KEY (client_ip, qname)
 );
 CREATE TABLE IF NOT EXISTS sni (
-    ts REAL,
     client_ip TEXT,
-    server_name TEXT
+    server_name TEXT,
+    count INTEGER,
+    PRIMARY KEY (client_ip, server_name)
 );
 CREATE TABLE IF NOT EXISTS flows (
     client_ip TEXT,
@@ -47,22 +56,31 @@ class Store:
         self.db.executescript(SCHEMA)
         self.db.commit()
 
-    def upsert_device(self, mac: str, ip: str, vendor: str) -> None:
+    def upsert_device(self, ip: str, mac: str, vendor: str, name: str = "") -> None:
         now = time.time()
         self.db.execute(
-            """INSERT INTO devices (mac, ip, vendor, first_seen, last_seen)
-               VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, last_seen=excluded.last_seen""",
-            (mac, ip, vendor, now, now),
+            """INSERT INTO devices (ip, mac, vendor, name, first_seen, last_seen)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(ip) DO UPDATE SET
+                 mac=excluded.mac, vendor=excluded.vendor,
+                 name=COALESCE(NULLIF(excluded.name,''), devices.name),
+                 last_seen=excluded.last_seen""",
+            (ip, mac, vendor, name, now, now),
         )
 
-    def add_dns(self, client_ip: str, qname: str) -> None:
-        self.db.execute("INSERT INTO dns (ts, client_ip, qname) VALUES (?,?,?)",
-                        (time.time(), client_ip, qname))
+    def add_dns(self, client_ip: str, qname: str, count: int = 1) -> None:
+        self.db.execute(
+            """INSERT INTO dns (client_ip, qname, count) VALUES (?,?,?)
+               ON CONFLICT(client_ip, qname) DO UPDATE SET count = count + excluded.count""",
+            (client_ip, qname, count),
+        )
 
-    def add_sni(self, client_ip: str, server_name: str) -> None:
-        self.db.execute("INSERT INTO sni (ts, client_ip, server_name) VALUES (?,?,?)",
-                        (time.time(), client_ip, server_name))
+    def add_sni(self, client_ip: str, server_name: str, count: int = 1) -> None:
+        self.db.execute(
+            """INSERT INTO sni (client_ip, server_name, count) VALUES (?,?,?)
+               ON CONFLICT(client_ip, server_name) DO UPDATE SET count = count + excluded.count""",
+            (client_ip, server_name, count),
+        )
 
     def add_flow_bytes(self, client_ip: str, remote_ip: str, remote_port: int,
                        proto: str, up: int, down: int) -> None:
@@ -77,6 +95,22 @@ class Store:
                  last_seen = excluded.last_seen""",
             (client_ip, remote_ip, remote_port, proto, up, down, now, now),
         )
+
+    def persist_snapshot(self, snap: dict) -> None:
+        """Write a whole LiveStats snapshot (see stats.py) in one transaction."""
+        for ip, meta in snap["devices"].items():
+            self.upsert_device(ip, meta.get("mac", ""), meta.get("vendor", ""),
+                               meta.get("name", ""))
+        for ip, names in snap["sni"].items():
+            for name, c in names.items():
+                self.add_sni(ip, name, c)
+        for ip, names in snap["dns"].items():
+            for name, c in names.items():
+                self.add_dns(ip, name, c)
+        for ip, remotes in snap["flows"].items():
+            for (rip, rport, proto), (up, down) in remotes.items():
+                self.add_flow_bytes(ip, rip, rport, proto, up, down)
+        self.commit()
 
     def commit(self) -> None:
         self.db.commit()

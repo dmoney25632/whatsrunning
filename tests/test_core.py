@@ -54,7 +54,7 @@ def test_vendor_lookup():
 
 def test_store_roundtrip(tmp_path: Path):
     store = Store(tmp_path / "t.db")
-    store.upsert_device("aa:bb:cc:dd:ee:ff", "192.168.1.50", "Roku")
+    store.upsert_device("192.168.1.50", "aa:bb:cc:dd:ee:ff", "Roku", "living-room-tv")
     store.add_dns("192.168.1.50", "ads.roku.com")
     store.add_sni("192.168.1.50", "nflxvideo.net")
     store.add_flow_bytes("192.168.1.50", "9.9.9.9", 443, "tcp", up=100, down=2000)
@@ -68,7 +68,19 @@ def test_store_roundtrip(tmp_path: Path):
 
     out = summary(store)
     assert "192.168.1.50" in out
-    assert "Roku" in out
+    assert "living-room-tv" in out   # device name is preferred as the label
     assert "nflxvideo.net" in out
     assert "ads.roku.com" in out
+    store.close()
+
+
+def test_store_counts_accumulate(tmp_path: Path):
+    store = Store(tmp_path / "t.db")
+    store.add_sni("10.0.0.5", "googlevideo.com")
+    store.add_sni("10.0.0.5", "googlevideo.com", count=4)
+    store.commit()
+    c = store.db.execute(
+        "SELECT count FROM sni WHERE client_ip='10.0.0.5'"
+    ).fetchone()[0]
+    assert c == 5
     store.close()
