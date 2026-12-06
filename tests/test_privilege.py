@@ -15,6 +15,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import time
 import sys
 import zipfile
 from pathlib import Path
@@ -734,6 +735,9 @@ def test_launcher_forwards_sigterm_and_waits(tmp_path):
     p = subprocess.Popen([NODE, "-e", script], stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, text=True)
     assert p.stdout.readline().strip() == "ready"
+    # "ready" comes from the child, which can print before the launcher has
+    # registered its signal handlers on a slow CI machine. Give it a moment.
+    time.sleep(1.0)
     p.terminate()                                       # SIGTERM to the launcher only
     assert p.wait(timeout=10) == 7                      # child's exit code, after it finished
     assert marker.read_text().split() == ["TERM", "done"]

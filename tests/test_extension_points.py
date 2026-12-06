@@ -1,6 +1,7 @@
 """Analyzers, alert sinks, commands, API routes, config, platform dispatch."""
 
 import http.client
+import os
 import json
 import threading
 
@@ -327,7 +328,10 @@ def test_platform_interface_and_windows_impl():
     # Optional (portability) functions with POSIX-safe defaults.
     for fn in ("capture_ready", "capture_hint", "enable_ansi", "install_console_close_handler"):
         assert callable(getattr(platform, fn))
-    assert windows.is_admin() is False            # no ctypes.windll here
+    if os.name != "nt":
+        assert windows.is_admin() is False        # no ctypes.windll here
+    else:
+        assert isinstance(windows.is_admin(), bool)
     assert "Administrator" in windows.admin_hint()
     assert "npcap.com" in windows.capture_hint().lower()
     # No forwarding interface known yet -> None, not an exception (and no crash

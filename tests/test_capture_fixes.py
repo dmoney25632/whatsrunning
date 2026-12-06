@@ -3,6 +3,8 @@
 No root or live network needed: packets are built in memory, sysctl is faked.
 """
 
+import os
+import pytest
 from scapy.layers.dns import DNS, DNSQR
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import Ether
@@ -104,6 +106,7 @@ def test_redirects_disabled_then_restored(monkeypatch):
     assert state["redir"] == "1"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="sudo/pwd are POSIX-only")
 def test_data_dir_uses_invoking_user_under_sudo(monkeypatch, tmp_path):
     import pwd
     me = pwd.getpwuid(__import__("os").getuid())
@@ -117,6 +120,7 @@ def test_data_dir_uses_invoking_user_under_sudo(monkeypatch, tmp_path):
     assert paths.data_dir() == tmp_path / ".whatsrunning"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows uses %LOCALAPPDATA% (tested in test_portability)")
 def test_data_dir_without_sudo(monkeypatch):
     monkeypatch.delenv("SUDO_UID", raising=False)
     from pathlib import Path

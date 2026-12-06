@@ -6,6 +6,8 @@ Ether(bytes(pkt)) so they look captured; sendp/sysctls/writers are faked.
 """
 
 import os
+
+import pytest
 import stat
 
 from scapy.layers.dns import DNS, DNSQR
@@ -343,6 +345,7 @@ def test_pcap_size_limit_stops_and_warns_once():
     assert 0 < rec.packets < 50
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes; Windows uses ACLs")
 def test_pcap_file_created_0600(tmp_path):
     path = tmp_path / "cap.pcap"
     rec = PcapRecorder(path, 500 * 1024 * 1024)      # real PcapWriter

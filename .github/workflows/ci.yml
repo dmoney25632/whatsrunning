@@ -13,6 +13,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.9", "3.12"]
+        exclude:
+          # ubuntu-latest (26.04) has no Python 3.9 build; 3.9 is still
+          # covered on macOS (the system Python there) and Windows.
+          - os: ubuntu-latest
+            python-version: "3.9"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

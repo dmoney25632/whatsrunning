@@ -126,6 +126,6 @@ def test_dom_builder_allow_lists_exclude_dangerous_attributes():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_script_parses(tmp_path):
     f = tmp_path / "app.js"
-    f.write_text(_script(_page()))
+    f.write_text(_script(_page()), encoding="utf-8")
     r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
