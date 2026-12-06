@@ -15,6 +15,11 @@ Or install it so `whatsrunning` is always on your PATH:
 npm install -g whatsrunning
 ```
 
+> **0.6 known issues:** stop `spoof` with **Ctrl-C** and wait for "Network
+> restored" — don't close the terminal while it runs, or the network restore
+> can be skipped. On Linux with Docker/ufw, forwarded traffic may be dropped.
+> Details: [Known issues](https://github.com/dmoney25632/whatsrunning#known-issues-in-06-read-before-running-spoof).
+
 ## Requires Python 3.9+
 
 whatsrunning's engine is Python — packet capture needs raw sockets and

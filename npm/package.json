@@ -1,6 +1,6 @@
 {
   "name": "whatsrunning",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "See what every device on your own home network is talking to. (npm launcher for the Python engine.)",
   "bin": {
     "whatsrunning": "bin/whatsrunning.js"

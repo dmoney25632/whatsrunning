@@ -560,11 +560,29 @@ registration:
 
 ## Status
 
-v0.5 — laptop-based monitoring with a live terminal view and a local web
-dashboard (`detect`, `discover`, `spoof`, `report`, `ui`, `geoip-update`,
-`classify`), a curated domain knowledge base, per-device countries, and alerts
-for new devices and new destination countries. Data is stored locally in
-`~/.whatsrunning/data.db`.
+v0.6 — monitoring on macOS, Linux and Windows 11 (via npm) with IPv6 and
+HTTP/3 coverage, device identification, app-usage time, privacy scores, a
+weekly digest, a security watchdog and audit, scheduled runs, an opt-in `ask`,
+and a rebuilt web dashboard (`ui --demo` to try it). Data is stored locally.
+
+### Known issues in 0.6 (read before running `spoof`)
+
+An independent review found problems in the capture/restore path that are not
+fixed yet. Until they are:
+
+- **Stop `spoof` with Ctrl-C** and wait for "Network restored". Don't close
+  the terminal window or kill the process while it runs: on some paths the
+  network restore can be skipped, leaving devices pointed at this computer
+  until their ARP/neighbor caches expire (and IP forwarding left on — reboot
+  or `sudo sysctl -w net.inet.ip.forwarding=0` on macOS to clear it).
+- A malformed packet from a device on the network can stall capture; if
+  `spoof` stops responding to Ctrl-C, end it, then reboot the Mac or toggle
+  Wi-Fi on the affected devices to clear their caches.
+- On **Linux with Docker or ufw**, the firewall may drop forwarded traffic, so
+  devices lose internet while `spoof` runs. Use `--no-ipv6` and check your
+  FORWARD policy first, or don't run it there yet.
+- With `--host 0.0.0.0` the dashboard has no login; keep the default
+  (localhost) unless you're on a network you fully trust.
 
 ### Known limits (honest ones)
 

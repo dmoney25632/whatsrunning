@@ -1,6 +1,6 @@
 [project]
 name = "whatsrunning"
-version = "0.5.0"
+version = "0.6.0"
 description = "See what every device on your own home network is talking to."
 readme = "README.md"
 requires-python = ">=3.9"
